@@ -81,6 +81,10 @@ def has_androidx_dependency():
     if _androidx_dependency is not None:
         return _androidx_dependency
 
+    if os.getenv("ANDROID_NOTIFY_NO_ANDROIDX", "").lower() in ("1", "true", "yes"):
+        _androidx_dependency = False
+        return _androidx_dependency
+
     if not on_android_platform():
         _androidx_dependency = False
         return _androidx_dependency
