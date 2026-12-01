@@ -1,3 +1,9 @@
+# this implement of media notification is the safest and tested on android 12 and 15, no androidx
+
+import os
+os.environ["ANDROID_NOTIFY_NO_ANDROIDX"] = "1"
+
+
 import traceback
 from typing import Optional
 
