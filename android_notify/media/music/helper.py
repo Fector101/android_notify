@@ -153,10 +153,13 @@ class SoundLoader(EventDispatcher):
     def load(cls, source, use_path=False):
         """Load a source into the shared MediaPlayer.
 
-        source: an absolute file path or a "content://" URI.
-        use_path: force the file-path datasource logic even when the source looks
-            like a content URI. Defaults to False, in which case content://
-            sources are opened through the resolver (scoped storage safe).
+        :param source: an absolute file path or a ``content://`` URI.
+        :param use_path: force the file-path datasource logic even when the source
+            looks like a content URI. Defaults to False, in which case
+            ``content://`` sources are opened through the resolver (scoped
+            storage safe).
+        :return: the shared :class:`SoundLoader` instance, or ``None`` if loading
+            fails.
         """
         instance=cls()
         instance.source = source
