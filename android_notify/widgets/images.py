@@ -10,6 +10,9 @@ from android_notify.internal.logger import logger
 
 
 def get_img_absolute_path(relative_path):
+    if not relative_path:
+        logger.warning("Received empty path for image, returning None")
+        return None
     app_folder = os.path.join(app_storage_path(), 'app')
     img_full_path = os.path.join(app_folder, relative_path) # /data/user/0/org.laner.lan_ft/files/app/assets/imgs/icon.png
     if not os.path.exists(img_full_path):
@@ -58,6 +61,9 @@ def get_bitmap_from_path(img_full_path):
     Gets bitmap from path
     :return: Bitmap if successful, else False
     """
+    if not img_full_path:
+        logger.warning("No image path provided")
+        return False
     context = get_python_activity_context()
     try:
         uri = Uri.parse(f"file://{img_full_path}")
