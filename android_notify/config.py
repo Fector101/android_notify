@@ -9,7 +9,7 @@ It uses lazy initialization to keep the startup time at 0 and avoid errors in no
 
 import os
 
-__version__ = "1.62.0"
+__version__ = "1.62.1.__dev__"
 
 from .internal.logger import logger
 
@@ -79,6 +79,10 @@ def has_androidx_dependency():
     global _androidx_dependency
 
     if _androidx_dependency is not None:
+        return _androidx_dependency
+
+    if os.getenv("ANDROID_NOTIFY_NO_ANDROIDX", "").lower() in ("1", "true", "yes"):
+        _androidx_dependency = False
         return _androidx_dependency
 
     if not on_android_platform():
