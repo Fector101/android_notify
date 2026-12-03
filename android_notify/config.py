@@ -9,7 +9,7 @@ It uses lazy initialization to keep the startup time at 0 and avoid errors in no
 
 import os
 
-__version__ = "1.62.1.__dev__"
+__version__ = "1.62.1"
 
 from .internal.logger import logger
 
