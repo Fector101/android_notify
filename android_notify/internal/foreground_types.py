@@ -25,7 +25,7 @@ ServiceInfo = _LazyJavaClass("ServiceInfo", "android.content.pm.ServiceInfo")
 
 # android:foregroundServiceType was introduced in Android 10 (API level 29) and
 # mandatory for foreground services starting in Android 14 (API level 34)
-def parse_service_types(types: list[str]):
+def parse_service_types(types: list[str]) -> int:
     """Convert foreground service type names to Android runtime flags."""
     sdk_int = BuildVersion.SDK_INT
 
