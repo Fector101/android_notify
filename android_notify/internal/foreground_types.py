@@ -41,36 +41,37 @@ def parse_service_types(types: list[str]) -> int:
         if not isinstance(name, str):
             continue
 
-        match name.strip():
-            case "manifest":
-                return ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
-            case "connectedDevice":
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            case "dataSync":
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            case "location":
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            case "mediaPlayback":
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            case "mediaProjection":
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            case "phoneCall":
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
-            case "camera" if sdk_int >= 30:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            case "microphone" if sdk_int >= 30:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            case "health" if sdk_int >= 34:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-            case "remoteMessaging" if sdk_int >= 34:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
-            case "shortService" if sdk_int >= 34:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
-            case "specialUse" if sdk_int >= 34:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            case "systemExempted" if sdk_int >= 34:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED
-            case "mediaProcessing" if sdk_int >= 35:
-                foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+        name = name.strip()
+
+        if name == "manifest":
+            return ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
+        elif name == "connectedDevice":
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        elif name == "dataSync":
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        elif name == "location":
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        elif name == "mediaPlayback":
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        elif name == "mediaProjection":
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        elif name == "phoneCall":
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+        elif name == "camera" and sdk_int >= 30:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        elif name == "microphone" and sdk_int >= 30:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        elif name == "health" and sdk_int >= 34:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+        elif name == "remoteMessaging" and sdk_int >= 34:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
+        elif name == "shortService" and sdk_int >= 34:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
+        elif name == "specialUse" and sdk_int >= 34:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        elif name == "systemExempted" and sdk_int >= 34:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED
+        elif name == "mediaProcessing" and sdk_int >= 35:
+            foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
 
     return foreground_type
