@@ -192,7 +192,7 @@ class MyApp(App):
     def on_state_changed(self, instance, state):
         # Called whenever playback starts/stops, including from the
         # notification or lock screen.
-        self.root.text = "Paused" if state != "play" else "Playing..."
+        self.root.text = "pause" if state != "play" else "Playing..."
 
     def on_track_finished(self, *_):
         # loop=True auto-restarts the track; no-op needed here.

@@ -233,6 +233,14 @@ class IMediaController:
         if not hasattr(self.instance, 'play'):
             logger.error(f"No play method was found in {self.instance}")
             return
+
+        if self.state == "pause" and callable(getattr(self.instance, "resume", None)):
+            # if a sound is paused in Kivy3
+            # and play is called instead of resume the song snaps to seek = 0 because stop is called
+            # (kivy.play() while state = "pause") == kivy.stop() -> seek resets -> plays from beginning
+            self.instance.resume()
+            return
+
         self.instance.play()
 
     def pause(self):
