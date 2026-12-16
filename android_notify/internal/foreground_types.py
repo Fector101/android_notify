@@ -25,7 +25,7 @@ ServiceInfo = _LazyJavaClass("ServiceInfo", "android.content.pm.ServiceInfo")
 
 # android:foregroundServiceType was introduced in Android 10 (API level 29) and
 # mandatory for foreground services starting in Android 14 (API level 34)
-def parse_service_types(types):
+def parse_service_types(types: list[str]):
     """Convert foreground service type names to Android runtime flags."""
     sdk_int = BuildVersion.SDK_INT
 
@@ -33,17 +33,7 @@ def parse_service_types(types):
         return 0
 
     if not types:
-        return getattr(ServiceInfo, "FOREGROUND_SERVICE_TYPE_MANIFEST", 0)
-
-    if isinstance(types, int):
-        return types
-
-    if isinstance(types, str):
-        names = types.replace("|", ",").replace(";", ",").replace(" ", ",").split(",")
-    elif isinstance(types, (list, tuple, set)):
-        names = types
-    else:
-        return 0
+        return ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
 
     data = {
         "connectedDevice": ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
@@ -63,12 +53,12 @@ def parse_service_types(types):
     }
 
     foreground_type = 0
-    for name in names:
+    for name in types:
         if not isinstance(name, str):
             continue
         name = name.strip()
         if name == "manifest":
-            return getattr(ServiceInfo, "FOREGROUND_SERVICE_TYPE_MANIFEST", 0)
+            return ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
         foreground_type |= data[name]
 
     return foreground_type
