@@ -69,6 +69,6 @@ def parse_service_types(types):
         name = name.strip()
         if name == "manifest":
             return getattr(ServiceInfo, "FOREGROUND_SERVICE_TYPE_MANIFEST", 0)
-        foreground_type |= data.get(name, 0)
+        foreground_type |= data[name]
 
     return foreground_type
