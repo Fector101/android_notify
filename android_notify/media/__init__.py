@@ -14,9 +14,12 @@ from android_notify.internal.java_classes import autoclass, cast,Intent, Pending
 from android_notify.internal.android import get_unique_id
 from android_notify.internal.intents import add_intent_to_open_app
 from android_notify.internal.channels import create_channel
-from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
+from android_notify.internal.foreground_service import promote_service_to_foreground
+
 from android_notify.widgets.images import find_and_set_default_icon, get_img_absolute_path, get_bitmap_from_path, get_default_large_icon
 from android_notify.widgets.texts import set_title, set_message
+
+from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
 
 
 JAVA_FILE_NAME = "MediaSessionCallback"
@@ -626,7 +629,7 @@ class MediaNotification:
         )
         self.session.setMetadata(metadata)
 
-    def _build_notification(self, is_playing):
+    def _build_notification(self, is_playing): # 0.985759973526001
         """Fully builds and dispatches the media notification.
 
         This is a "heavy" operation - it rebuilds the entire notification
@@ -648,7 +651,7 @@ class MediaNotification:
         find_and_set_default_icon(self.builder)
         self.builder.setOngoing(is_playing)
         self.builder.setVisibility(1)# NotificationCompat.VISIBILITY_PUBLIC = 1 (show content on lock screen)
-        add_intent_to_open_app(self.builder,notification_id=self.notification_id,_ignore_data=True,notification_title="",action_name="",data_object=None)
+        add_intent_to_open_app(self.builder,notification_id=self.notification_id,_ignore_data=True,notification_title="",action_name="",data_object=None) #0.7054705619812012
         self._format_buttons()
 
         # MediaStyle makes the notification show with a larger media layout and wires it to the MediaSession for lock-screen control and speakers
@@ -887,6 +890,26 @@ class MediaNotification:
         self.callback = None
         self.already_built = False
 
+    def start_foreground_service(self, service_types: list[str] | None = None):
+        """Start a foreground service and show this notification.
+
+        Call this from within a running Android service.
+
+        If None, `["mediaPlayback"]` is used.
+
+        Args:
+            service_types: Android foreground service types, for example
+                ["mediaPlayback"] or ["location", "microphone"].
+
+
+        Example:
+            >>> notification = MediaNotification(...)
+            >>> notification.start_foreground_service(service_types=["mediaPlayback"])
+        """
+        if not on_android_platform():
+            logger.warning("Foreground services are only supported on Android.")
+            return
+        promote_service_to_foreground(notification_id=self.notification_id, builder=self.builder, service_types= service_types or ["mediaPlayback"])
 
 def isMediaPlaying(media_controller_instance):
     """
