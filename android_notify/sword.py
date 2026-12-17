@@ -10,6 +10,8 @@ from .config import from_service_file, get_notification_manager, on_flet_app, ge
 from .internal.android import cancel_all_notifications, cancel_notifications, dispatch_notification, \
     set_when, show_infinite_progressbar, remove_buttons, set_sound, get_android_importance, force_vibrate, \
     get_active_notification_ids, get_unique_id
+from android_notify.internal.foreground_service import start_foreground_service
+
 
 # Types
 from .internal.an_types import Importance
@@ -26,7 +28,7 @@ from .internal.java_classes import autoclass, cast, String, BuildVersion, Notifi
     NotificationCompatBigPictureStyle
 # Logger
 from .internal.logger import logger
-
+# Display
 from .widgets.images import get_bitmap_from_path, get_bitmap_from_url, \
     set_small_icon_with_bitmap, get_img_absolute_path, find_and_set_default_icon, set_small_icon_color
 from .widgets.texts import set_big_text, set_sub_text, set_title, set_message, set_lines, set_custom_colors
@@ -793,6 +795,25 @@ class Notification(BaseNotification):
         if not on_android_platform():
             return False
         return self.id in get_active_notification_ids(notification_manager = self.notification_manager)
+
+    def start_foreground_service(self, types: list[str]=None):
+        """Starts a foreground service with this notification.
+
+        Args:
+            types: List of foreground service types.
+
+                Some valid values are: `location`, `mediaPlayback`, `phoneCall`, `connectedDevice`, `mediaProjection`.
+
+                Defaults to None, which means no specific type is set then `FOREGROUND_SERVICE_TYPE_MANIFEST` is used
+        """
+        if not on_android_platform():
+            logger.warning("Foreground services are only supported on Android.")
+            return
+
+        if not self.__generic_parameters_filled:
+            self.fill_args()
+
+        start_foreground_service(notification_id=self.id, builder=self.builder, types=types)
 
     # TODO method to create channel groups
 
