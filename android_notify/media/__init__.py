@@ -110,6 +110,9 @@ else:
         MediaStyle,
         MediaMetadataRetriever,
     )
+    Handler = None
+    Looper = None
+    IntentFilter = None
     MediaButtonReceiver = None
     PythonJavaClass = object
     java_method = lambda signature: (lambda func: func)  # Dummy decorator for non-Android platforms
@@ -300,6 +303,9 @@ class IMediaController:
 class MediaNotification:
     _instance = None
     listener = None  # MediaSessionListener
+    _released = False
+    _setup_handler = None
+    _setup_runnable = None
 
     def __new__(cls, *args, **kwargs):
         if cls._instance is None:
@@ -343,6 +349,9 @@ class MediaNotification:
         self.session = None
         # Receiver registered at runtime when running inside a service
         self._service_receiver = None
+        self._released = False
+        self._setup_handler = None
+        self._setup_runnable = None
 
         self.setMediaController(mediaController)
         if on_android_platform():
@@ -351,9 +360,11 @@ class MediaNotification:
             try:
                 # Run init on Android's main thread. A service has no runOnUiThread(),
                 # so post to the main Looper, which works in both processes.
-                # Keep a reference so the proxy isn't garbage collected first.
+                # Keep references so the runnable/handler aren't garbage collected and
+                # so release() can cancel a pending setup.
                 self._setup_runnable = AndroidRunnable(self.__setup_media_session)
-                Handler(Looper.getMainLooper()).post(self._setup_runnable)
+                self._setup_handler = Handler(Looper.getMainLooper())
+                self._setup_handler.post(self._setup_runnable)
             except Exception as error_setting_controls:
                 logger.error(error_setting_controls)
                 traceback.print_exc()
@@ -364,6 +375,8 @@ class MediaNotification:
         Initialized Media Session and Sets it's callbacks
         :return:
         """
+        if self._released:
+            return
         logger.debug("Initializing MediaSession explicitly on Native Android UI Thread...")
 
         # MediaSession: the central hub for media control.
@@ -397,7 +410,7 @@ class MediaNotification:
 
         # If a build was deferred while the MediaSession was being created,
         # finish it now that the session exists.
-        if self._build_pending and self.mediaController is not None:
+        if not self._released and self._build_pending and self.mediaController is not None:
             self._build_if_media_session_setup_is_done()
 
     def __register_service_receiver(self):
@@ -406,25 +419,42 @@ class MediaNotification:
         A manifest receiver runs in the app's main process, where the listener
         set by the service doesn't exist.
         """
-        if self._service_receiver is not None:
+        if (
+            MediaButtonReceiver is None
+            or self._service_receiver is not None
+            or self._released
+            or self.context is None
+        ):
             return
-        self._service_receiver = MediaButtonReceiver()
+        receiver = MediaButtonReceiver()
         intent_filter = IntentFilter(Intent.ACTION_MEDIA_BUTTON)
-        if BuildVersion.SDK_INT >= 33:
-            # 4 = Context.RECEIVER_NOT_EXPORTED
-            self.context.registerReceiver(self._service_receiver, intent_filter, 4)
-        else:
-            self.context.registerReceiver(self._service_receiver, intent_filter)
+        try:
+            if BuildVersion.SDK_INT >= 33:
+                # 4 = Context.RECEIVER_NOT_EXPORTED
+                self.context.registerReceiver(receiver, intent_filter, 4)
+            else:
+                # RECEIVER_NOT_EXPORTED is unavailable before API 33. Registering is
+                # still required for service-process button delivery on Android 12/12L.
+                # The exposure is limited by only registering in service mode and by sending
+                # package-scoped PendingIntents to this app.
+                self.context.registerReceiver(receiver, intent_filter)
+        except Exception as error_registering_receiver:
+            logger.error(f"Failed to register service media-button receiver: {error_registering_receiver}")
+            return
+        self._service_receiver = receiver
 
     def __create_media_button_intent(self, key_code):
         """Creates a PendingIntent for a notification action button.
         """
         if not self.context:
             return None
-        if MediaButtonReceiver is None or from_service_file():
-            # Use the bridge's explicit receiver because ACTION_MEDIA_BUTTON alone
-            # does not route notification action broadcasts to MediaSession.Callback
-            # on Android 12 below.
+        use_service_receiver = (
+            from_service_file() and self._service_receiver is not None
+        )
+        if MediaButtonReceiver is None or use_service_receiver:
+            # Package-scoped implicit broadcast. Used when the bridge receiver class
+            # is unavailable (Android 12- routing workaround) or when a service
+            # registered its own non-exported dynamic receiver in this process.
             intent = Intent(Intent.ACTION_MEDIA_BUTTON)
             intent.setPackage(self.context.getPackageName())
         else:
@@ -827,16 +857,34 @@ class MediaNotification:
         between tracks would leave the next track with a dead session (controls
         and lock-screen stop working). Only the sound player is swapped per track.
         """
+        self._released = True
+        self._build_pending = False
+        handler = self._setup_handler
+        runnable = self._setup_runnable
+        if handler is not None and runnable is not None:
+            try:
+                handler.removeCallbacks(runnable)
+            except Exception as error_removing_callback:
+                logger.error(f"Failed to cancel pending media-session setup: {error_removing_callback}")
+        self._setup_handler = None
+        self._setup_runnable = None
         if self.listener is not None and MediaButtonReceiver is not None:
             MediaButtonReceiver.setListener(None)
-        if self._service_receiver is not None:
-            self.context.unregisterReceiver(self._service_receiver)
+        if self._service_receiver is not None and self.context is not None:
+            try:
+                self.context.unregisterReceiver(self._service_receiver)
+            except Exception as error_unregistering_receiver:
+                logger.error(f"Failed to unregister service media-button receiver: {error_unregistering_receiver}")
             self._service_receiver = None
         if self.session:
-            self.session.setActive(False)
-            self.session.release()
+            try:
+                self.session.setActive(False)
+                self.session.release()
+            except Exception as error_releasing_session:
+                logger.error(f"Failed to release media session: {error_releasing_session}")
         self.session = None
         self.listener = None
+        self.callback = None
         self.already_built = False
 
 
