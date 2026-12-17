@@ -1,8 +1,8 @@
 from android_notify.internal.logger import logger
 
 
-# Users media_controller_instance needs to fulfill,
-# This my current easiest idea for an interface in python
+# Users mediaController needs to fulfill, This my current easiest idea for an interface in python
+
 class IMediaController:
     def __init__(self,media_controller_instance):
         self.instance = media_controller_instance
@@ -83,3 +83,13 @@ class IMediaController:
             logger.error(f"No state property was found in {self.instance}")
             return ''
         return self.instance.state
+
+
+# kivy3 has all the required methods and properties.
+# from kivy.core.audio_output import SoundLoader
+
+# sound = SoundLoader.load(source)
+# sound.play()
+
+# notification = MediaNotification(mediaController=sound)
+# notification.setNowPlaying("Fabian", "Super dope song")
