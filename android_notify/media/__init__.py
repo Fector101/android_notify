@@ -4,7 +4,6 @@ import os
 import traceback
 from typing import Optional
 
-from android_notify.media import _sync_notification_without_events
 
 os.environ["ANDROID_NOTIFY_NO_ANDROIDX"] = "1"
 
