@@ -10,7 +10,7 @@ from .config import from_service_file, get_notification_manager, on_flet_app, ge
 from .internal.android import cancel_all_notifications, cancel_notifications, dispatch_notification, \
     set_when, show_infinite_progressbar, remove_buttons, set_sound, get_android_importance, force_vibrate, \
     get_active_notification_ids, get_unique_id
-from android_notify.internal.foreground_service import start_foreground_service
+from android_notify.internal.foreground_service import promote_service_to_foreground
 
 
 # Types
@@ -823,7 +823,7 @@ class Notification(BaseNotification):
             self.fill_args()
 
         self.__applyNewLinesIfAny()
-        start_foreground_service(notification_id=self.id, builder=self.builder, service_types=service_types)
+        promote_service_to_foreground(notification_id=self.id, builder=self.builder, service_types=service_types)
         self.__dispatched = has_notification_permission()
 
     # TODO method to create channel groups

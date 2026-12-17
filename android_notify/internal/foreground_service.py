@@ -97,7 +97,7 @@ def parse_service_types(service_types: list[str]) -> int:
 
 
 
-def start_foreground_service(notification_id, builder, service_types):
+def promote_service_to_foreground(notification_id, builder, service_types):
     """
     Example:
         >>> from android_notify import Notification
