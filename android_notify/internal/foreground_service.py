@@ -27,7 +27,7 @@ from android_notify.config import get_python_service
 
 # android:foregroundServiceType was introduced in Android 10 (API level 29) and
 # mandatory for foreground services starting in Android 14 (API level 34)
-def parse_service_types(types: list[str]) -> int:
+def parse_service_types(service_types: list[str]) -> int:
     """Convert foreground service type names to Android runtime flags."""
     ServiceInfo = _LazyJavaClass("ServiceInfo", "android.content.pm.ServiceInfo")
     sdk_int = BuildVersion.SDK_INT
@@ -36,13 +36,13 @@ def parse_service_types(types: list[str]) -> int:
         logger.debug("foreground_type: Android SDK < 29, foregroundServiceType not supported")
         return 0
 
-    if not types:
+    if not service_types:
         logger.debug("foreground_type: No foregroundServiceType specified, using ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST")
         return ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
 
     foreground_type = 0
 
-    for name in types:
+    for name in service_types:
 
         name = name.strip()
 
@@ -91,20 +91,21 @@ def parse_service_types(types: list[str]) -> int:
         elif name == "mediaProcessing" and sdk_int >= 35:
             logger.debug("foreground_type: Attached ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING")
             foreground_type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-
+        else:
+            logger.warning(f"foreground_type: ignoring unknown or unsupported type {name!r}")
     return foreground_type
 
 
 
-def start_foreground_service(notification_id, builder, types):
+def start_foreground_service(notification_id, builder, service_types):
     """
     Example:
         >>> from android_notify import Notification
         >>> notification = Notification(title="Starting Service")
-        >>> notification.start_foreground_service(types=["mediaPlayback"])
+        >>> notification.start_foreground_service(service_types=["mediaPlayback"])
 """
     service = get_python_service()
-    foreground_type = parse_service_types(types=types)
+    foreground_type = parse_service_types(service_types=service_types)
 
     if BuildVersion.SDK_INT < 29: # Android added foregroundServiceType in Android 10 (API level 29)
         service.startForeground(notification_id, builder.build())

@@ -796,15 +796,24 @@ class Notification(BaseNotification):
             return False
         return self.id in get_active_notification_ids(notification_manager = self.notification_manager)
 
-    def start_foreground_service(self, types: list[str]=None):
-        """Starts a foreground service with this notification.
+    def start_foreground_service(self, service_types: list[str] | None = None):
+        """Start a foreground service and show this notification.
+
+        Call this from within a running Android service.
 
         Args:
-            types: List of foreground service types.
+            service_types: Android foreground service types, for example
+                ["mediaPlayback"] or ["location", "microphone"].
+                If None, the types declared in the manifest are used.
 
-                Some valid values are: `location`, `mediaPlayback`, `phoneCall`, `connectedDevice`, `mediaProjection`.
+        Note:
+            Each type must also be declared on the service in the manifest.
+            Android 14+ requires the matching permission too, such as
+            FOREGROUND_SERVICE_MEDIA_PLAYBACK.
 
-                Defaults to None, which means no specific type is set then `FOREGROUND_SERVICE_TYPE_MANIFEST` is used
+        Example:
+            >>> notification = Notification(title="Starting Audio Service...")
+            >>> notification.start_foreground_service(service_types=["mediaPlayback"])
         """
         if not on_android_platform():
             logger.warning("Foreground services are only supported on Android.")
@@ -813,7 +822,8 @@ class Notification(BaseNotification):
         if not self.__generic_parameters_filled:
             self.fill_args()
 
-        start_foreground_service(notification_id=self.id, builder=self.builder, types=types)
+        self.__applyNewLinesIfAny()
+        start_foreground_service(notification_id=self.id, builder=self.builder, service_types=service_types)
         self.__dispatched = has_notification_permission()
 
     # TODO method to create channel groups
