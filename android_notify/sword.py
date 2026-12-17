@@ -814,6 +814,7 @@ class Notification(BaseNotification):
             self.fill_args()
 
         start_foreground_service(notification_id=self.id, builder=self.builder, types=types)
+        self.__dispatched = has_notification_permission()
 
     # TODO method to create channel groups
 

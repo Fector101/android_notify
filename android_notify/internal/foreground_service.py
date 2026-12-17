@@ -105,4 +105,8 @@ def start_foreground_service(notification_id, builder, types):
 """
     service = get_python_service()
     foreground_type = parse_service_types(types=types)
-    service.startForeground(notification_id, builder.build(), foreground_type)
+
+    if BuildVersion.SDK_INT < 29: # Android added foregroundServiceType in Android 10 (API level 29)
+        service.startForeground(notification_id, builder.build())
+    else:
+        service.startForeground(notification_id, builder.build(), foreground_type)
