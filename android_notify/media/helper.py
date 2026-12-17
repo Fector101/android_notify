@@ -1,0 +1,60 @@
+import traceback
+
+from android_notify.internal.logger import logger
+
+
+def isMediaPlaying(media_controller_instance):
+    """
+    Checks if media state is equivalent to "play"
+    """
+    return media_controller_instance.state == "play"
+
+
+def _controller_dispatches_events(instance) -> bool:
+    """True when a controller can emit the Kivy events the notification binds to.
+
+    A controller that is not a Kivy ``EventDispatcher`` (or that lacks ``state``
+    and ``on_seek`` events) cannot drive the notification through bindings. Those
+    controllers are updated by the MediaSessionListener callbacks and by an
+    explicit ``MediaNotification.syncPlaybackState()`` call instead.
+    """
+    if not (hasattr(instance, "bind") and hasattr(instance, "dispatch")):
+        return False
+    try:
+        # Kivy's EventDispatcher.events() only lists the declared __events__
+        # (the "on_*" names). Property events such as "state" are NOT in the
+        # event stack - they live in properties(). Check both, otherwise a
+        # real EventDispatcher would look like it dispatches nothing.
+        events = set(instance.events())
+        props = set(instance.properties().keys())
+    except Exception:
+        return False
+    return "state" in props and "on_seek" in events
+
+
+def _sound_is_loaded(sound):
+    """True if the sound's on_load has already fired (player is ready)."""
+    if hasattr(sound,"_player_ready"): # _player_ready android notify custom loader
+        return getattr(sound, "_player_ready", False)
+    try:
+        logger.debug(f'running kivy default soundLoader: {sound}')
+        # Plain Kivy Sound: length is only available once loaded.
+        return bool(getattr(sound, "length", 0))
+    except Exception as error_getting_length_value:
+        logger.error(error_getting_length_value)
+        traceback.print_exc()
+        return False
+
+
+def _sync_notification_without_events(active_music_notification):
+    """Refresh the notification after a transport button, for plain controllers.
+
+    Controllers that dispatch ``state`` already update the notification from
+    their own events (synchronously), so this is a no-op for them.
+    """
+    if active_music_notification is None:
+        return
+    bound = getattr(active_music_notification, "_bound_instance", None)
+    if bound is None or _controller_dispatches_events(bound):
+        return
+    active_music_notification.syncPlaybackState()

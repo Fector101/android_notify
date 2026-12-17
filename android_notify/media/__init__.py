@@ -1,11 +1,13 @@
 # this implementation of media notification is the safest, tested on android 12 and 15 with no androidx
 
 import os
-os.environ["ANDROID_NOTIFY_NO_ANDROIDX"] = "1"
-
-
 import traceback
 from typing import Optional
+
+from android_notify.media import _sync_notification_without_events
+
+os.environ["ANDROID_NOTIFY_NO_ANDROIDX"] = "1"
+
 
 from android_notify.internal.logger import logger
 from android_notify.config import on_android_platform, get_python_activity_context, get_package_name, \
@@ -18,8 +20,10 @@ from android_notify.internal.foreground_service import promote_service_to_foregr
 
 from android_notify.widgets.images import find_and_set_default_icon, get_img_absolute_path, get_bitmap_from_path, get_default_large_icon
 from android_notify.widgets.texts import set_title, set_message
-from android_notify.media.media_controller import IMediaController
 
+from android_notify.media.media_controller import IMediaController
+from android_notify.media.helper import isMediaPlaying, _controller_dispatches_events, _sound_is_loaded, \
+    _sync_notification_without_events
 from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
 
 
@@ -166,7 +170,7 @@ class MediaSessionListener(PythonJavaClass):
         logger.debug("nEventListener - PLAY EVENT RECEIVED")
         if self.play_music:
             self.play_music()
-            _sync_notification_without_events()
+            _sync_notification_without_events(_active_music_notification)
         else:
             logger.error("No play music callback was found")
 
@@ -175,7 +179,7 @@ class MediaSessionListener(PythonJavaClass):
         logger.debug("nEventListener - PAUSE EVENT RECEIVED")
         if self.pause_music:
             self.pause_music()
-            _sync_notification_without_events()
+            _sync_notification_without_events(_active_music_notification)
         else:
             logger.error("No pause music callback was found")
 
@@ -207,27 +211,13 @@ class MediaSessionListener(PythonJavaClass):
             logger.warning("No prev music callback was found")
 
 
-def _sync_notification_without_events():
-    """Refresh the notification after a transport button, for plain controllers.
-
-    Controllers that dispatch ``state`` already update the notification from
-    their own events (synchronously), so this is a no-op for them.
-    """
-    if _active_music_notification is None:
-        return
-    bound = getattr(_active_music_notification, "_bound_instance", None)
-    if bound is None or _controller_dispatches_events(bound):
-        return
-    _active_music_notification.syncPlaybackState()
-
-
-
 class MediaNotification:
     _instance = None
     listener = None  # MediaSessionListener
     _released = False
     _setup_handler = None
     _setup_runnable = None
+    _last_icon_source = None
 
     def __new__(cls, *args, **kwargs):
         if cls._instance is None:
@@ -829,45 +819,3 @@ class MediaNotification:
             logger.warning("Foreground services are only supported on Android.")
             return
         promote_service_to_foreground(notification_id=self.notification_id, builder=self.builder, service_types= service_types or ["mediaPlayback"])
-
-def isMediaPlaying(media_controller_instance):
-    """
-    Checks if media state is equivalent to "play"
-    """
-    return media_controller_instance.state == "play"
-
-
-def _controller_dispatches_events(instance) -> bool:
-    """True when a controller can emit the Kivy events the notification binds to.
-
-    A controller that is not a Kivy ``EventDispatcher`` (or that lacks ``state``
-    and ``on_seek`` events) cannot drive the notification through bindings. Those
-    controllers are updated by the MediaSessionListener callbacks and by an
-    explicit ``MediaNotification.syncPlaybackState()`` call instead.
-    """
-    if not (hasattr(instance, "bind") and hasattr(instance, "dispatch")):
-        return False
-    try:
-        # Kivy's EventDispatcher.events() only lists the declared __events__
-        # (the "on_*" names). Property events such as "state" are NOT in the
-        # event stack - they live in properties(). Check both, otherwise a
-        # real EventDispatcher would look like it dispatches nothing.
-        events = set(instance.events())
-        props = set(instance.properties().keys())
-    except Exception:
-        return False
-    return "state" in props and "on_seek" in events
-
-
-def _sound_is_loaded(sound):
-    """True if the sound's on_load has already fired (player is ready)."""
-    if hasattr(sound,"_player_ready"): # _player_ready android notify custom loader
-        return getattr(sound, "_player_ready", False)
-    try:
-        logger.debug(f'running kivy default soundLoader: {sound}')
-        # Plain Kivy Sound: length is only available once loaded.
-        return bool(getattr(sound, "length", 0))
-    except Exception as error_getting_length_value:
-        logger.error(error_getting_length_value)
-        traceback.print_exc()
-        return False
