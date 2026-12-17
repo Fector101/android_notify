@@ -231,5 +231,215 @@ class TestMediaButtonReceiverRouting(unittest.TestCase):
                 self.assertNotIn("android:stroke", content)
 
 
+class TestServiceModeMediaSession(unittest.TestCase):
+
+    def setUp(self):
+        import android_notify.media as music
+
+        self.music = music
+        music.MediaNotification._instance = None
+        music._active_music_notification = None
+
+    def tearDown(self):
+        self.music.MediaNotification._instance = None
+        self.music._active_music_notification = None
+
+    def _make_notification(self):
+        music = self.music
+
+        class Controller:
+            source = "/tmp/test.ogg"
+            length = 1.0
+            state = "play"
+
+            def play(self):
+                pass
+
+            def pause(self):
+                pass
+
+            def seek(self, _position):
+                pass
+
+            def get_pos(self):
+                return 0.0
+
+        n = music.MediaNotification(Controller())
+        n.context = mock.Mock()
+        n.context.getPackageName.return_value = "com.example.app"
+        n.builder = mock.Mock()
+        return n
+
+    def test_service_receiver_registered_not_exported_on_api_33(self):
+        music = self.music
+        n = self._make_notification()
+        receiver_instance = object()
+
+        class FakeIntentFilter:
+            def __init__(self, action):
+                self.action = action
+
+        with (
+            mock.patch.object(music, "from_service_file", return_value=True),
+            mock.patch.object(music, "BuildVersion", type("BuildVersion", (), {"SDK_INT": 33})),
+            mock.patch.object(music, "IntentFilter", FakeIntentFilter),
+            mock.patch.object(music, "Intent", type("Intent", (), {"ACTION_MEDIA_BUTTON": "android.intent.action.MEDIA_BUTTON"})),
+            mock.patch.object(music, "MediaButtonReceiver", lambda: receiver_instance),
+        ):
+            n._MediaNotification__register_service_receiver()
+
+        n.context.registerReceiver.assert_called_once_with(
+            receiver_instance,
+            mock.ANY,
+            4,
+        )
+        self.assertIs(n._service_receiver, receiver_instance)
+
+    def test_service_receiver_registered_on_api_below_33(self):
+        # < 33 lacks RECEIVER_NOT_EXPORTED; registration is still needed for
+        # service-process delivery, so we register without the export flag and
+        # rely on package-scoped intents.
+        music = self.music
+        n = self._make_notification()
+        receiver_instance = object()
+
+        class FakeIntentFilter:
+            def __init__(self, action):
+                self.action = action
+
+        with (
+            mock.patch.object(music, "from_service_file", return_value=True),
+            mock.patch.object(music, "BuildVersion", type("BuildVersion", (), {"SDK_INT": 31})),
+            mock.patch.object(music, "IntentFilter", FakeIntentFilter),
+            mock.patch.object(music, "Intent", type("Intent", (), {"ACTION_MEDIA_BUTTON": "android.intent.action.MEDIA_BUTTON"})),
+            mock.patch.object(music, "MediaButtonReceiver", lambda: receiver_instance),
+        ):
+            n._MediaNotification__register_service_receiver()
+
+        n.context.registerReceiver.assert_called_once_with(receiver_instance, mock.ANY)
+        self.assertIs(n._service_receiver, receiver_instance)
+
+    def test_service_action_intent_targets_package_when_dynamic_receiver_registered(self):
+        music = self.music
+        n = self._make_notification()
+        n._service_receiver = object()  # dynamic receiver is active (service process)
+        receiver_cls = object()
+
+        class Intent:
+            ACTION_MEDIA_BUTTON = "android.intent.action.MEDIA_BUTTON"
+            EXTRA_KEY_EVENT = "android.intent.extra.KEY_EVENT"
+
+            def __init__(self, *args):
+                self.args = args
+                self.action = None
+                self.extras = {}
+                self.package = None
+
+            def setPackage(self, pkg):
+                self.package = pkg
+
+            def setAction(self, action):
+                self.action = action
+
+            def putExtra(self, key, value):
+                self.extras[key] = value
+
+        class KeyEvent:
+            ACTION_DOWN = 0
+            KEYCODE_MEDIA_PLAY = 126
+
+            def __init__(self, action, key_code):
+                self.action = action
+                self.key_code = key_code
+
+        class PendingIntent:
+            FLAG_UPDATE_CURRENT = 1
+            FLAG_IMMUTABLE = 2
+
+            @classmethod
+            def getBroadcast(cls, *args):
+                return args
+
+        with (
+            mock.patch.object(music, "from_service_file", return_value=True),
+            mock.patch.object(music, "MediaButtonReceiver", receiver_cls),
+            mock.patch.object(music, "Intent", Intent),
+            mock.patch.object(music, "KeyEvent", KeyEvent),
+            mock.patch.object(music, "PendingIntent", PendingIntent),
+            mock.patch.object(music, "BuildVersion", type("BuildVersion", (), {"SDK_INT": 31})),
+            mock.patch.object(music, "cast", lambda _type, value: value),
+        ):
+            _, _, intent, _ = n._MediaNotification__create_media_button_intent(KeyEvent.KEYCODE_MEDIA_PLAY)
+
+        # Dynamic service receiver handles the broadcast in-process; keep it package-scoped.
+        self.assertEqual(intent.args, (Intent.ACTION_MEDIA_BUTTON,))
+        self.assertEqual(intent.package, "com.example.app")
+
+    def test_release_cancels_pending_setup_and_unregisters_receiver(self):
+        music = self.music
+        n = self._make_notification()
+        n._released = False
+        handler = mock.Mock()
+        runnable = object()
+        receiver = object()
+        n._setup_handler = handler
+        n._setup_runnable = runnable
+        n._service_receiver = receiver
+        n.session = mock.Mock()
+        n.listener = object()
+        n.already_built = True
+        n._build_pending = True
+
+        receiver_cls = mock.Mock()
+        with mock.patch.object(music, "MediaButtonReceiver", receiver_cls):
+            n.release()
+
+        handler.removeCallbacks.assert_called_once_with(runnable)
+        n.context.unregisterReceiver.assert_called_once_with(receiver)
+        self.assertTrue(n._released)
+        self.assertFalse(n._build_pending)
+        self.assertIsNone(n._service_receiver)
+        self.assertIsNone(n.session)
+        self.assertIsNone(n._setup_handler)
+        self.assertIsNone(n._setup_runnable)
+        self.assertFalse(n.already_built)
+
+    def test_setup_skips_when_released(self):
+        music = self.music
+        n = self._make_notification()
+        n._released = True
+        n._build_pending = True
+
+        with (
+            mock.patch.object(music, "MediaSession") as session_cls,
+            mock.patch.object(music, "create_channel") as create_channel,
+        ):
+            n._MediaNotification__setup_media_session()
+
+        session_cls.assert_not_called()
+        create_channel.assert_not_called()
+        self.assertIsNone(n.session)
+
+    def test_register_receiver_failure_does_not_store_receiver(self):
+        music = self.music
+        n = self._make_notification()
+        n.context.registerReceiver.side_effect = RuntimeError("boom")
+
+        class FakeIntentFilter:
+            def __init__(self, action):
+                self.action = action
+
+        with (
+            mock.patch.object(music, "from_service_file", return_value=True),
+            mock.patch.object(music, "BuildVersion", type("BuildVersion", (), {"SDK_INT": 33})),
+            mock.patch.object(music, "IntentFilter", FakeIntentFilter),
+            mock.patch.object(music, "Intent", type("Intent", (), {"ACTION_MEDIA_BUTTON": "android.intent.action.MEDIA_BUTTON"})),
+            mock.patch.object(music, "MediaButtonReceiver", lambda: object()),
+        ):
+            n._MediaNotification__register_service_receiver()
+
+        self.assertIsNone(n._service_receiver)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,14 +9,17 @@ from typing import Optional
 
 from android_notify.internal.logger import logger
 from android_notify.config import on_android_platform, get_python_activity_context, get_package_name, \
-    get_notification_manager, on_flet_app
+    get_notification_manager, on_flet_app, from_service_file
 from android_notify.internal.java_classes import autoclass, cast,Intent, PendingIntent, BuildVersion, String, BitmapFactory, Uri
 from android_notify.internal.android import get_unique_id
 from android_notify.internal.intents import add_intent_to_open_app
 from android_notify.internal.channels import create_channel
-from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
+from android_notify.internal.foreground_service import promote_service_to_foreground
+
 from android_notify.widgets.images import find_and_set_default_icon, get_img_absolute_path, get_bitmap_from_path, get_default_large_icon
 from android_notify.widgets.texts import set_title, set_message
+
+from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
 
 
 JAVA_FILE_NAME = "MediaSessionCallback"
@@ -41,6 +44,9 @@ if on_android_platform():
     MediaMetadata = autoclass('android.media.MediaMetadata')
     MediaMetadataBuilder = autoclass('android.media.MediaMetadata$Builder')
     MediaStyle = autoclass('android.app.Notification$MediaStyle')
+    Handler = autoclass('android.os.Handler')
+    Looper = autoclass('android.os.Looper')
+    IntentFilter = autoclass('android.content.IntentFilter')
     MediaMetadataRetriever = autoclass('android.media.MediaMetadataRetriever')
 
     java_bridge_class = f'{MUSIC_BRIDGE_PACKAGE}.{JAVA_FILE_NAME}'
@@ -107,6 +113,9 @@ else:
         MediaStyle,
         MediaMetadataRetriever,
     )
+    Handler = None
+    Looper = None
+    IntentFilter = None
     MediaButtonReceiver = None
     PythonJavaClass = object
     java_method = lambda signature: (lambda func: func)  # Dummy decorator for non-Android platforms
@@ -297,6 +306,9 @@ class IMediaController:
 class MediaNotification:
     _instance = None
     listener = None  # MediaSessionListener
+    _released = False
+    _setup_handler = None
+    _setup_runnable = None
 
     def __new__(cls, *args, **kwargs):
         if cls._instance is None:
@@ -338,15 +350,24 @@ class MediaNotification:
         self.callback = None
         # for action buttons & auto seek updates on notification, speakers and lock-screen control.
         self.session = None
+        # Receiver registered at runtime when running inside a service
+        self._service_receiver = None
+        self._released = False
+        self._setup_handler = None
+        self._setup_runnable = None
 
         self.setMediaController(mediaController)
         if on_android_platform():
             self.context = get_python_activity_context()
             self.builder = NotificationCompatBuilder(self.context, self.channel_id)
             try:
-                # Run init on Android's UI thread (required by MediaSession)
-                runnable = AndroidRunnable(self.__setup_media_session)
-                self.context.runOnUiThread(runnable)
+                # Run init on Android's main thread. A service has no runOnUiThread(),
+                # so post to the main Looper, which works in both processes.
+                # Keep references so the runnable/handler aren't garbage collected and
+                # so release() can cancel a pending setup.
+                self._setup_runnable = AndroidRunnable(self.__setup_media_session)
+                self._setup_handler = Handler(Looper.getMainLooper())
+                self._setup_handler.post(self._setup_runnable)
             except Exception as error_setting_controls:
                 logger.error(error_setting_controls)
                 traceback.print_exc()
@@ -357,6 +378,8 @@ class MediaNotification:
         Initialized Media Session and Sets it's callbacks
         :return:
         """
+        if self._released:
+            return
         logger.debug("Initializing MediaSession explicitly on Native Android UI Thread...")
 
         # MediaSession: the central hub for media control.
@@ -380,6 +403,8 @@ class MediaNotification:
             self.session.setCallback(self.callback)
             if MediaButtonReceiver is not None:
                 MediaButtonReceiver.setListener(self.listener)
+                if from_service_file():
+                    self.__register_service_receiver()
             logger.debug("MediaSession initialization and callback setup complete!")
         else: # Pyroid3 and Flet
             logger.error("Media bridge is unavailable, media buttons will be inert. Add android-notify-music-bridge to "
@@ -388,18 +413,51 @@ class MediaNotification:
 
         # If a build was deferred while the MediaSession was being created,
         # finish it now that the session exists.
-        if self._build_pending and self.mediaController is not None:
+        if not self._released and self._build_pending and self.mediaController is not None:
             self._build_if_media_session_setup_is_done()
+
+    def __register_service_receiver(self):
+        """Receive notification button taps inside the service process.
+
+        A manifest receiver runs in the app's main process, where the listener
+        set by the service doesn't exist.
+        """
+        if (
+            MediaButtonReceiver is None
+            or self._service_receiver is not None
+            or self._released
+            or self.context is None
+        ):
+            return
+        receiver = MediaButtonReceiver()
+        intent_filter = IntentFilter(Intent.ACTION_MEDIA_BUTTON)
+        try:
+            if BuildVersion.SDK_INT >= 33:
+                # 4 = Context.RECEIVER_NOT_EXPORTED
+                self.context.registerReceiver(receiver, intent_filter, 4)
+            else:
+                # RECEIVER_NOT_EXPORTED is unavailable before API 33. Registering is
+                # still required for service-process button delivery on Android 12/12L.
+                # The exposure is limited by only registering in service mode and by sending
+                # package-scoped PendingIntents to this app.
+                self.context.registerReceiver(receiver, intent_filter)
+        except Exception as error_registering_receiver:
+            logger.error(f"Failed to register service media-button receiver: {error_registering_receiver}")
+            return
+        self._service_receiver = receiver
 
     def __create_media_button_intent(self, key_code):
         """Creates a PendingIntent for a notification action button.
         """
         if not self.context:
             return None
-        if MediaButtonReceiver is None:
-            # Use the bridge's explicit receiver because ACTION_MEDIA_BUTTON alone
-            # does not route notification action broadcasts to MediaSession.Callback
-            # on Android 12 below.
+        use_service_receiver = (
+            from_service_file() and self._service_receiver is not None
+        )
+        if MediaButtonReceiver is None or use_service_receiver:
+            # Package-scoped implicit broadcast. Used when the bridge receiver class
+            # is unavailable (Android 12- routing workaround) or when a service
+            # registered its own non-exported dynamic receiver in this process.
             intent = Intent(Intent.ACTION_MEDIA_BUTTON)
             intent.setPackage(self.context.getPackageName())
         else:
@@ -571,7 +629,7 @@ class MediaNotification:
         )
         self.session.setMetadata(metadata)
 
-    def _build_notification(self, is_playing):
+    def _build_notification(self, is_playing): # 0.985759973526001
         """Fully builds and dispatches the media notification.
 
         This is a "heavy" operation - it rebuilds the entire notification
@@ -593,7 +651,7 @@ class MediaNotification:
         find_and_set_default_icon(self.builder)
         self.builder.setOngoing(is_playing)
         self.builder.setVisibility(1)# NotificationCompat.VISIBILITY_PUBLIC = 1 (show content on lock screen)
-        add_intent_to_open_app(self.builder,notification_id=self.notification_id,_ignore_data=True,notification_title="",action_name="",data_object=None)
+        add_intent_to_open_app(self.builder,notification_id=self.notification_id,_ignore_data=True,notification_title="",action_name="",data_object=None) #0.7054705619812012
         self._format_buttons()
 
         # MediaStyle makes the notification show with a larger media layout and wires it to the MediaSession for lock-screen control and speakers
@@ -802,15 +860,56 @@ class MediaNotification:
         between tracks would leave the next track with a dead session (controls
         and lock-screen stop working). Only the sound player is swapped per track.
         """
+        self._released = True
+        self._build_pending = False
+        handler = self._setup_handler
+        runnable = self._setup_runnable
+        if handler is not None and runnable is not None:
+            try:
+                handler.removeCallbacks(runnable)
+            except Exception as error_removing_callback:
+                logger.error(f"Failed to cancel pending media-session setup: {error_removing_callback}")
+        self._setup_handler = None
+        self._setup_runnable = None
         if self.listener is not None and MediaButtonReceiver is not None:
             MediaButtonReceiver.setListener(None)
+        if self._service_receiver is not None and self.context is not None:
+            try:
+                self.context.unregisterReceiver(self._service_receiver)
+            except Exception as error_unregistering_receiver:
+                logger.error(f"Failed to unregister service media-button receiver: {error_unregistering_receiver}")
+            self._service_receiver = None
         if self.session:
-            self.session.setActive(False)
-            self.session.release()
+            try:
+                self.session.setActive(False)
+                self.session.release()
+            except Exception as error_releasing_session:
+                logger.error(f"Failed to release media session: {error_releasing_session}")
         self.session = None
         self.listener = None
+        self.callback = None
         self.already_built = False
 
+    def start_foreground_service(self, service_types: list[str] | None = None):
+        """Start a foreground service and show this notification.
+
+        Call this from within a running Android service.
+
+        If None, `["mediaPlayback"]` is used.
+
+        Args:
+            service_types: Android foreground service types, for example
+                ["mediaPlayback"] or ["location", "microphone"].
+
+
+        Example:
+            >>> notification = MediaNotification(...)
+            >>> notification.start_foreground_service(service_types=["mediaPlayback"])
+        """
+        if not on_android_platform():
+            logger.warning("Foreground services are only supported on Android.")
+            return
+        promote_service_to_foreground(notification_id=self.notification_id, builder=self.builder, service_types= service_types or ["mediaPlayback"])
 
 def isMediaPlaying(media_controller_instance):
     """
