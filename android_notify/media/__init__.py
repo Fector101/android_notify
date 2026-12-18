@@ -498,8 +498,8 @@ class MediaNotification:
         """
         text = (self._title, self._artist)
         if text != getattr(self, "_applied_text", None):
-            set_title(builder=self.builder, title=self._title)
-            set_message(builder=self.builder, message=self._artist)
+            set_title(builder=self.builder, title=self._title or "")
+            set_message(builder=self.builder, message=self._artist or "")
             self._applied_text = text
         self.setLargeIcon(music_path=self.mediaController.source)
         # Attach metadata (title, artist, duration) to the MediaSession
