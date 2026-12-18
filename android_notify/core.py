@@ -1,5 +1,4 @@
 """ Non-Advanced Stuff """
-import random
 import os
 
 from android_notify.internal.logger import logger
@@ -73,7 +72,7 @@ def insert_app_icon(builder, custom_icon_path):
 
 def send_notification(
         title: str,
-        message: str,
+        message: str = "",
         style=None,
         img_path=None,
         channel_name="Default Channel",
