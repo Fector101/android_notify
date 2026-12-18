@@ -1,6 +1,13 @@
 import traceback
 
 from android_notify.internal.logger import logger
+from android_notify.config import on_android_platform
+
+if on_android_platform():
+    from jnius import PythonJavaClass, java_method
+else:
+    PythonJavaClass = object
+    java_method = lambda signature: (lambda func: func)  # Dummy decorator for non-Android platforms
 
 
 def isMediaPlaying(media_controller_instance):
@@ -58,3 +65,26 @@ def _sync_notification_without_events(active_music_notification):
     if bound is None or _controller_dispatches_events(bound):
         return
     active_music_notification.syncPlaybackState()
+
+
+
+# AndroidRunnable - run code on Android's main (UI) thread Android's MediaSession APIs MUST be created/accessed from
+# the main/UI thread. This wraps a Python function in a java.lang.Runnable so it can be passed to Activity.runOnUiThread().
+# TODO remove on Kivy new version release it exists in kivy/mobile/_platform/android.py and
+#  is used in kivy/core/clipboard/clipboard_android.py
+#  Test if this pattern also works for Flet if so then do not delete it
+class AndroidRunnable(PythonJavaClass):
+    __javainterfaces__ = ['java/lang/Runnable']
+    __javacontext__ = 'app'
+
+    def __init__(self, callback_func):
+        super().__init__()
+        self.callback_func = callback_func
+
+    @java_method('()V')
+    def run(self):
+        try:
+            self.callback_func()
+        except Exception as error_running_callback:
+            logger.error(error_running_callback)
+            traceback.print_exc()
