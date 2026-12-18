@@ -530,8 +530,8 @@ class MediaNotification:
         length_of_song = self.mediaController.length or 0
         metadata = (
             MediaMetadataBuilder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, String(self._title))
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, String(self._artist))
+            .putString(MediaMetadata.METADATA_KEY_TITLE, String(self._title or ""))
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, String(self._artist or ""))
             .putLong(MediaMetadata.METADATA_KEY_DURATION, int(length_of_song * 1000))
             .build()
         )
