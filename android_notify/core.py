@@ -7,7 +7,7 @@ from android_notify.config import on_android_platform, get_python_activity_conte
 from android_notify.internal.permissions import has_notification_permission, ask_notification_permission
 from android_notify.internal.java_classes import autoclass, BuildVersion, BitmapFactory, NotificationChannel, NotificationManagerCompat, NotificationCompat, NotificationCompatBuilder, \
     NotificationCompatBigTextStyle, NotificationCompatBigPictureStyle, NotificationCompatInboxStyle, IconClass
-from android_notify.internal.android import get_unique_id
+from android_notify.internal.android import get_unique_id, _id_lock
 
 def get_app_root_path():
     context = get_python_activity_context()
@@ -177,6 +177,7 @@ def send_notification(
     except Exception as error_adding_style:
         logger.exception(f'Error Failed Adding Style: {error_adding_style}')
     # Display the notification
-    notification_id = get_unique_id()
-    notification_manager.notify(notification_id, builder.build())
+    with _id_lock:
+        notification_id = get_unique_id()
+        notification_manager.notify(notification_id, builder.build())
     return notification_id

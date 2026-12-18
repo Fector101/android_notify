@@ -2,6 +2,7 @@
 Android related logic
 """
 import time, os
+import threading
 import traceback
 
 from .logger import logger
@@ -12,6 +13,14 @@ from .java_classes import autoclass, BuildVersion, Uri, NotificationCompat, Noti
     NotificationManager, Context, File, String
 from .an_types import Importance
 from .helper import JAVA_INT_RANGE
+
+
+# Process-wide notification ID allocator.
+# Prevents collisions when active tray IDs cannot be queried (API < 23),
+# when IDs are reserved before posting (Notification()), and when sends race.
+_id_lock = threading.RLock()
+_reserved_ids = set()
+_next_id = 1
 
 
 def cancel_all_notifications():
@@ -272,26 +281,36 @@ def get_active_notification_ids(notification_manager=None) -> list:
 
 def get_unique_id(candidate_id: int = 1) -> int:
     """
-    candidate_id: this is a guess for a unique ID, if it's not available a unique one will be returned
+    Reserve and return a notification ID that does not collide with active tray IDs
+    or other IDs reserved in this process.
     """
+    global _next_id
     if not on_android_platform():
         return candidate_id
 
-    ids_in_tray = get_active_notification_ids(notification_manager=get_notification_manager())
-    if candidate_id not in ids_in_tray:
-        return candidate_id
+    with _id_lock:
+        ids_in_tray = set(get_active_notification_ids(notification_manager=get_notification_manager()))
+        used_ids = ids_in_tray | _reserved_ids
 
-    notification_id = candidate_id
-    try:
-        for _ in ids_in_tray:  # I am avoiding while loops
-            notification_id = notification_id + 1
-            if notification_id not in ids_in_tray:
-                break
-    except Exception as error_getting_id_that_is_not_in_tray:
-        logger.exception(error_getting_id_that_is_not_in_tray)
-        traceback.print_exc()
+        candidate = int(candidate_id) if isinstance(candidate_id, int) and candidate_id > 0 else 1
+        if candidate not in used_ids:
+            _reserved_ids.add(candidate)
+            _next_id = candidate + 1
+            return candidate
 
-    return notification_id
+        notification_id = _next_id
+        for _ in range(JAVA_INT_RANGE):
+            if notification_id <= 0 or notification_id >= JAVA_INT_RANGE:
+                notification_id = 1
+            if notification_id not in used_ids:
+                _reserved_ids.add(notification_id)
+                _next_id = notification_id + 1
+                return notification_id
+            notification_id += 1
+
+        # Extremely unlikely fallback.
+        _reserved_ids.add(candidate)
+        return candidate
 
 
 def to_str(string__):

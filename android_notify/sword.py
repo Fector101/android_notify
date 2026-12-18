@@ -753,7 +753,10 @@ class Notification(BaseNotification):
                 self.channel_id = generated_id
 
     def __get_unique_id(self):
-        unique_id = get_unique_id(self.notification_ids[-1] + 1)
+        # Reserve through the shared allocator so send_notification()/other
+        # Notification instances can't pick the same ID before this one posts.
+        candidate = (self.notification_ids[-1] + 1) if self.notification_ids else 1
+        unique_id = get_unique_id(candidate)
         self.notification_ids.append(unique_id)
         return unique_id
 
