@@ -1,11 +1,19 @@
+import threading
 import traceback
 
+
 from android_notify.internal.logger import logger
-from android_notify.config import on_android_platform
+from android_notify.config import on_android_platform, get_python_activity_context
+from android_notify.widgets.images import get_img_absolute_path, get_bitmap_from_path, get_default_large_icon
 
 if on_android_platform():
     from jnius import PythonJavaClass, java_method
+    from android_notify.internal.java_classes import _LazyJavaClass, Uri, BitmapFactory
+    MediaMetadataRetriever = _LazyJavaClass("MediaMetadataRetriever",'android.media.MediaMetadataRetriever')
 else:
+    from android_notify.internal.facade import (
+        MediaMetadataRetriever,
+    )
     PythonJavaClass = object
     java_method = lambda signature: (lambda func: func)  # Dummy decorator for non-Android platforms
 
@@ -88,3 +96,52 @@ class AndroidRunnable(PythonJavaClass):
         except Exception as error_running_callback:
             logger.error(error_running_callback)
             traceback.print_exc()
+
+
+def thread_getting_bitmap(img_path, builder, callback_func):
+    def target():
+        image_absolute_path = get_img_absolute_path(img_path)
+        bitmap = get_bitmap_from_path(image_absolute_path)
+
+        if not bitmap:
+            logger.error("Failed getting bitmap from path")
+            bitmap = get_default_large_icon()
+
+        if bitmap:
+            try:
+                builder.setLargeIcon(bitmap)
+            except Exception as error_setting_large_icon:
+                logger.error(f"Failed setting large icon: {error_setting_large_icon}")
+        callback_func() # refresh method
+
+    threading.Thread(target=target, args=()).start()
+
+
+def thread_getting_bitmap_from_audio_file(music_source, builder, callback_func):
+    def target():
+        bitmap = None
+        try:
+            context = get_python_activity_context()
+            retriever = MediaMetadataRetriever()
+            if str(music_source).startswith("content://"):
+                retriever.setDataSource(context, Uri.parse(music_source))
+            else:
+                retriever.setDataSource(music_source)
+            art_bytes = retriever.getEmbeddedPicture()
+            if art_bytes:
+                bitmap = BitmapFactory.decodeByteArray(art_bytes, 0, len(art_bytes))
+        except Exception as error_getting_art_bytes:
+            logger.exception(error_getting_art_bytes)
+            traceback.print_exc()
+        try:
+            if bitmap is None:
+                # No embedded picture: use default app icon
+                bitmap = get_default_large_icon()
+            if bitmap is not None:
+                builder.setLargeIcon(bitmap)
+        except Exception as error_setting_large_img_to_builder:
+            logger.error(f"Failed setting large icon: {error_setting_large_img_to_builder}")
+
+        callback_func() # refresh method
+
+    threading.Thread(target=target, args=()).start()

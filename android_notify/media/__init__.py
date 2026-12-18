@@ -22,7 +22,7 @@ from android_notify.widgets.texts import set_title, set_message
 
 from android_notify.media.media_controller import IMediaController
 from android_notify.media.helper import isMediaPlaying, _controller_dispatches_events, _sound_is_loaded, \
-    _sync_notification_without_events, AndroidRunnable
+    _sync_notification_without_events, AndroidRunnable, thread_getting_bitmap, thread_getting_bitmap_from_audio_file
 from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
 
 
@@ -51,7 +51,6 @@ if on_android_platform():
     Handler = autoclass('android.os.Handler')
     Looper = autoclass('android.os.Looper')
     IntentFilter = autoclass('android.content.IntentFilter')
-    MediaMetadataRetriever = autoclass('android.media.MediaMetadataRetriever')
 
     java_bridge_class = f'{MUSIC_BRIDGE_PACKAGE}.{JAVA_FILE_NAME}'
     try:
@@ -634,37 +633,15 @@ class MediaNotification:
 
     def setLargeIcon(self,music_path=None,img_path=None):
         if img_path:
-            image_absolute_path = get_img_absolute_path(img_path)
-            bitmap = get_bitmap_from_path(image_absolute_path)
-            if not bitmap:
-                logger.error("Failed getting bitmap from path")
-                bitmap = get_default_large_icon()
-            if bitmap is not None:
-                self.builder.setLargeIcon(bitmap)
+            thread_getting_bitmap(img_path, builder=self.builder,callback_func=self.refresh)
         elif music_path:
             if music_path == getattr(self, "_last_icon_source", None):
                 # Same track as the last decode - refresh() re-applies now-playing
                 # info on every play/pause/transport update; don't re-decode.
                 return
             self._last_icon_source = music_path
-            bitmap = None
-            try:
-                retriever = MediaMetadataRetriever()
-                if str(music_path).startswith("content://"):
-                    retriever.setDataSource(self.context, Uri.parse(music_path))
-                else:
-                    retriever.setDataSource(music_path)
-                art_bytes = retriever.getEmbeddedPicture()
-                if art_bytes:
-                    bitmap = BitmapFactory.decodeByteArray(art_bytes, 0, len(art_bytes))
-            except Exception as error_getting_art_bytes:
-                logger.exception(error_getting_art_bytes)
-                traceback.print_exc()
-            if bitmap is None:
-                # No embedded picture: use default app icon
-                bitmap = get_default_large_icon()
-            if bitmap is not None:
-                self.builder.setLargeIcon(bitmap)
+            thread_getting_bitmap_from_audio_file(music_source=music_path,builder=self.builder,callback_func=self.refresh)
+
 
     def syncMediaSession(self, *args):
         """
