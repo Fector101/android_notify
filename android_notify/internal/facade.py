@@ -15,6 +15,10 @@ class Bundle:
         logger.debug(f"[MOCK] Bundle.putInt called with key={key}, value={value}")
 
 
+    def putDouble(self, key, value):
+        logger.debug(f"[MOCK] Bundle.putDouble called with key={key}, value={value}")
+
+
 class String(str):
     def __new__(cls, value):
         logger.debug(f"[MOCK] String created with value={value}")

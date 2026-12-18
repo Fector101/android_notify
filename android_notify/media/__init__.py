@@ -1,11 +1,12 @@
 # this implementation of media notification is the safest, tested on android 12 and 15 with no androidx
 
 import os
-os.environ["ANDROID_NOTIFY_NO_ANDROIDX"] = "1"
-
-
 import traceback
 from typing import Optional
+
+
+os.environ["ANDROID_NOTIFY_NO_ANDROIDX"] = "1"
+
 
 from android_notify.internal.logger import logger
 from android_notify.config import on_android_platform, get_python_activity_context, get_package_name, \
@@ -19,6 +20,9 @@ from android_notify.internal.foreground_service import promote_service_to_foregr
 from android_notify.widgets.images import find_and_set_default_icon, get_img_absolute_path, get_bitmap_from_path, get_default_large_icon
 from android_notify.widgets.texts import set_title, set_message
 
+from android_notify.media.media_controller import IMediaController
+from android_notify.media.helper import isMediaPlaying, _controller_dispatches_events, _sound_is_loaded, \
+    _sync_notification_without_events
 from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
 
 
@@ -165,7 +169,7 @@ class MediaSessionListener(PythonJavaClass):
         logger.debug("nEventListener - PLAY EVENT RECEIVED")
         if self.play_music:
             self.play_music()
-            _sync_notification_without_events()
+            _sync_notification_without_events(_active_music_notification)
         else:
             logger.error("No play music callback was found")
 
@@ -174,7 +178,7 @@ class MediaSessionListener(PythonJavaClass):
         logger.debug("nEventListener - PAUSE EVENT RECEIVED")
         if self.pause_music:
             self.pause_music()
-            _sync_notification_without_events()
+            _sync_notification_without_events(_active_music_notification)
         else:
             logger.error("No pause music callback was found")
 
@@ -206,109 +210,13 @@ class MediaSessionListener(PythonJavaClass):
             logger.warning("No prev music callback was found")
 
 
-def _sync_notification_without_events():
-    """Refresh the notification after a transport button, for plain controllers.
-
-    Controllers that dispatch ``state`` already update the notification from
-    their own events (synchronously), so this is a no-op for them.
-    """
-    if _active_music_notification is None:
-        return
-    bound = getattr(_active_music_notification, "_bound_instance", None)
-    if bound is None or _controller_dispatches_events(bound):
-        return
-    _active_music_notification.syncPlaybackState()
-
-
-# Users media_controller_instance needs to fulfill, This my current easiest idea for an interface in python
-class IMediaController:
-    def __init__(self,media_controller_instance):
-        self.instance = media_controller_instance
-
-    @property
-    def source(self):
-        """
-        This returns the current media source path
-        """
-        if not hasattr(self.instance, 'source'):
-            logger.error(f"No source attribute was found in {self.instance}")
-            return None
-        return self.instance.source
-
-    def play(self):
-        """
-        To play audio/video.
-        """
-        if not hasattr(self.instance, 'play'):
-            logger.error(f"No play method was found in {self.instance}")
-            return
-
-        if self.state == "pause" and callable(getattr(self.instance, "resume", None)):
-            # if a sound is paused in Kivy3
-            # and play is called instead of resume the song snaps to seek = 0 because stop is called
-            # (kivy.play() while state = "pause") == kivy.stop() -> seek resets -> plays from beginning
-            self.instance.resume()
-            return
-
-        self.instance.play()
-
-    def pause(self):
-        """
-        To pause audio/video.
-        """
-        if not hasattr(self.instance, 'pause'):
-            logger.error(f"No pause method was found in {self.instance}")
-            return
-        self.instance.pause()
-
-    def seek(self, pos:float):
-        """
-        pos: is the seconds to change current playing position of media
-        """
-        if not hasattr(self.instance, 'seek'):
-            logger.error(f"No seek method was found in {self.instance}")
-            return
-        self.instance.seek(pos)
-
-    def get_pos(self) -> float:
-        """
-        This returns the current media position in seconds
-        """
-        if not hasattr(self.instance, 'get_pos'):
-            logger.error(f"No get_pos method was found in {self.instance}")
-            return 0
-        return self.instance.get_pos()
-
-    @property
-    def length(self) -> float:
-        """
-        This returns the current media length in seconds
-        """
-        # Read the getter exactly once: hasattr() would call it too, doubling
-        # the work (and any side effects/logging) of every access.
-        try:
-            return self.instance.length
-        except AttributeError:
-            logger.error(f"No length property was found in {self.instance}")
-            return 0
-
-    @property
-    def state(self) -> str:
-        """
-        This returns the current media length in seconds
-        """
-        if not hasattr(self.instance, 'state'):
-            logger.error(f"No state property was found in {self.instance}")
-            return ''
-        return self.instance.state
-
-
 class MediaNotification:
     _instance = None
     listener = None  # MediaSessionListener
     _released = False
     _setup_handler = None
     _setup_runnable = None
+    _last_icon_source = None
 
     def __new__(cls, *args, **kwargs):
         if cls._instance is None:
@@ -910,45 +818,3 @@ class MediaNotification:
             logger.warning("Foreground services are only supported on Android.")
             return
         promote_service_to_foreground(notification_id=self.notification_id, builder=self.builder, service_types= service_types or ["mediaPlayback"])
-
-def isMediaPlaying(media_controller_instance):
-    """
-    Checks if media state is equivalent to "play"
-    """
-    return media_controller_instance.state == "play"
-
-
-def _controller_dispatches_events(instance) -> bool:
-    """True when a controller can emit the Kivy events the notification binds to.
-
-    A controller that is not a Kivy ``EventDispatcher`` (or that lacks ``state``
-    and ``on_seek`` events) cannot drive the notification through bindings. Those
-    controllers are updated by the MediaSessionListener callbacks and by an
-    explicit ``MediaNotification.syncPlaybackState()`` call instead.
-    """
-    if not (hasattr(instance, "bind") and hasattr(instance, "dispatch")):
-        return False
-    try:
-        # Kivy's EventDispatcher.events() only lists the declared __events__
-        # (the "on_*" names). Property events such as "state" are NOT in the
-        # event stack - they live in properties(). Check both, otherwise a
-        # real EventDispatcher would look like it dispatches nothing.
-        events = set(instance.events())
-        props = set(instance.properties().keys())
-    except Exception:
-        return False
-    return "state" in props and "on_seek" in events
-
-
-def _sound_is_loaded(sound):
-    """True if the sound's on_load has already fired (player is ready)."""
-    if hasattr(sound,"_player_ready"): # _player_ready android notify custom loader
-        return getattr(sound, "_player_ready", False)
-    try:
-        logger.debug(f'running kivy default soundLoader: {sound}')
-        # Plain Kivy Sound: length is only available once loaded.
-        return bool(getattr(sound, "length", 0))
-    except Exception as error_getting_length_value:
-        logger.error(error_getting_length_value)
-        traceback.print_exc()
-        return False
