@@ -286,9 +286,6 @@ def get_unique_id(candidate_id: int = 1) -> int:
     if candidate_id not in ids_in_tray:
         return candidate_id
 
-    if from_service_file():
-        return int(time.time() * 1000) % JAVA_INT_RANGE
-
     notification_id = candidate_id
     try:
         for _ in ids_in_tray:  # I am avoiding while loops
