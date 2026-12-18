@@ -34,12 +34,7 @@ def cancel_notifications(notification_id):
 
 
 def dispatch_notification(notification_id, builder, passed_check=False):
-    if from_service_file():  # android has_notification_permission has some internal error when checking from service
-        try:
-            get_notification_manager().notify(notification_id, builder.build())
-        except Exception as error_sending_notification_from_service:
-            logger.exception(error_sending_notification_from_service)
-    elif on_flet_app() or passed_check or has_notification_permission():
+    if on_flet_app() or passed_check or has_notification_permission():
         try:
             get_notification_manager().notify(notification_id, builder.build())
         except Exception as notify_error:
