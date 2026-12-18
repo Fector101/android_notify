@@ -313,6 +313,25 @@ def get_unique_id(candidate_id: int = 1) -> int:
         return candidate
 
 
+def reserve_notification_id(notification_id: int) -> int:
+    """Reserve an explicit ID without changing it.
+
+    Explicit IDs are used to update an existing notification, so this must not
+    redirect the caller to another ID like ``get_unique_id()`` does.
+    """
+    global _next_id
+    try:
+        candidate = int(notification_id)
+    except (TypeError, ValueError):
+        return notification_id
+
+    with _id_lock:
+        _reserved_ids.add(candidate)
+        if 0 < candidate < JAVA_INT_RANGE and candidate >= _next_id:
+            _next_id = candidate + 1
+    return notification_id
+
+
 def to_str(string__):
     """
     Android ignore some python string value and I end up with parse errors

@@ -9,7 +9,7 @@ from .config import from_service_file, get_notification_manager, on_flet_app, ge
     get_python_activity_context, on_android_platform
 from .internal.android import cancel_all_notifications, cancel_notifications, dispatch_notification, \
     set_when, show_infinite_progressbar, remove_buttons, set_sound, get_android_importance, force_vibrate, \
-    get_active_notification_ids, get_unique_id
+    get_active_notification_ids, get_unique_id, reserve_notification_id
 from android_notify.internal.foreground_service import promote_service_to_foreground
 
 
@@ -77,7 +77,12 @@ class Notification(BaseNotification):
         self.__called_set_data = None
         self.data_object = None
         self.obey_user_clear = False # if to allow content after Users clear it form Tray, So it doesn't pop up again which becomes annoying
-        self.__id = self.id or self.__get_unique_id()  # Different use from self.name all notifications require `integers` id's not `strings`
+        if self.id:
+            # Explicit IDs are meant to update an existing notification, so keep
+            # the value but reserve it to stop auto IDs from taking it.
+            self.__id = reserve_notification_id(self.id)
+        else:
+            self.__id = self.__get_unique_id()  # Different use from self.name all notifications require `integers` id's not `strings`
         self.id = self.__id  # To use same Notification in different instances
 
         # To Track progressbar last update (According to Android Docs Don't update bar to often, I also faced so issues when doing that)
