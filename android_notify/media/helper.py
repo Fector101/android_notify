@@ -108,6 +108,17 @@ def _is_stale(owner, request_id):
     )
 
 
+def _claim_artwork(owner, request_id):
+    """Return True only when this request may still apply artwork."""
+    if owner is None or request_id is None:
+        return True
+    lock = getattr(owner, "_artwork_lock", None)
+    if lock is None:
+        return not _is_stale(owner, request_id)
+    with lock:
+        return not _is_stale(owner, request_id)
+
+
 def thread_getting_bitmap(img_path, builder, callback_func, owner=None, request_id=None):
     def target():
         try:
@@ -120,12 +131,19 @@ def thread_getting_bitmap(img_path, builder, callback_func, owner=None, request_
                 logger.error("Failed getting bitmap from path")
                 bitmap = get_default_large_icon()
 
-            if _is_stale(owner, request_id):
+            if not _claim_artwork(owner, request_id):
                 return
             if bitmap:
                 builder.setLargeIcon(bitmap)
-                if callback_func:
-                    callback_func()  # refresh method
+            else:
+                # Avoid leaving stale artwork when no image/fallback is available.
+                try:
+                    logger.warning("No bitmap setting NOne")
+                    builder.setLargeIcon(None)
+                except Exception as error_setting_none:
+                    logger.error(f"Setting clearing bitmap map with None failed: {error_setting_none}")
+            if callback_func:
+                callback_func()  # refresh method
         except Exception as error_setting_large_icon:
             logger.error(f"Failed setting large icon: {error_setting_large_icon}")
 
@@ -159,14 +177,20 @@ def thread_getting_bitmap_from_audio_file(music_source, builder, callback_func, 
                     pass
 
         try:
-            if _is_stale(owner, request_id):
-                return
             if bitmap is None:
                 bitmap = get_default_large_icon()
+            if not _claim_artwork(owner, request_id):
+                return
             if bitmap is not None:
                 builder.setLargeIcon(bitmap)
-                if callback_func:
-                    callback_func()  # refresh method
+            else:
+                # Avoid leaving stale artwork when no image/fallback is available.
+                try:
+                    builder.setLargeIcon(None)
+                except Exception:
+                    pass
+            if callback_func:
+                callback_func()  # refresh method
         except Exception as error_setting_large_img_to_builder:
             logger.error(f"Failed setting large icon: {error_setting_large_img_to_builder}")
 

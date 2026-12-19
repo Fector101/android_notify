@@ -1,6 +1,7 @@
 # this implementation of media notification is the safest, tested on android 12 and 15 with no androidx
 
 import os
+import threading
 import traceback
 from typing import Optional
 
@@ -191,8 +192,11 @@ class MediaNotification:
         self._service_receiver = None
         self._released = False
         self._large_icon_request_id = 0
+        self._large_icon_is_explicit = False
         self._last_icon_path = None
         self._last_icon_source = None
+        self._artwork_lock = threading.Lock()
+        self._pending_artwork_refresh = False
         self._setup_handler = None
         self._setup_runnable = None
 
@@ -457,7 +461,11 @@ class MediaNotification:
             set_message(builder=self.builder, message=self._artist or "")
             self._applied_text = text
         if reapply_source_artwork and self.mediaController is not None:
-            self.setLargeIcon(music_path=self.mediaController.source)
+            source = self.mediaController.source
+            # Reload source artwork only when the track/source changes. This keeps an
+            # explicit img_path override intact across pause/title/refresh updates.
+            if source != self._last_icon_source:
+                self.setLargeIcon(music_path=source)
         # Attach metadata (title, artist, duration) to the MediaSession
         # so the system UI can display it
         length_of_song = self.mediaController.length or 0
@@ -592,14 +600,18 @@ class MediaNotification:
 
     def setLargeIcon(self,music_path=None,img_path=None):
         def run_update():
-            if self.already_built: # avoiding warning when init build not done
-                self.refresh(reapply_source_artwork=False)
+            with self._artwork_lock:
+                if not self.already_built:
+                    self._pending_artwork_refresh = True
+                    return
+            self.refresh(reapply_source_artwork=False)
         if img_path:
-            if img_path == self._last_icon_path:
-                return
-            self._last_icon_path = img_path
-            self._last_icon_source = None
-            self._large_icon_request_id += 1
+            # Explicit image requests should be reloadable (same path can change on disk).
+            with self._artwork_lock:
+                self._last_icon_path = img_path
+                self._large_icon_is_explicit = True
+                self._large_icon_request_id += 1
+                request_id = self._large_icon_request_id
             thread_getting_bitmap(
                 img_path,
                 builder=self.builder,
@@ -608,19 +620,22 @@ class MediaNotification:
                 request_id=self._large_icon_request_id,
             )
         elif music_path:
-            if music_path == self._last_icon_source:
-                # Same track as the last decode - refresh() re-applies now-playing
-                # info on every play/pause/transport update; don't re-decode.
-                return
-            self._last_icon_source = music_path
-            self._last_icon_path = None
-            self._large_icon_request_id += 1
+            with self._artwork_lock:
+                if music_path == self._last_icon_source and not self._large_icon_is_explicit:
+                    # Same track as the last decode - refresh() re-applies now-playing
+                    # info on every play/pause/transport update; don't re-decode.
+                    return
+                self._last_icon_source = music_path
+                self._last_icon_path = None
+                self._large_icon_is_explicit = False
+                self._large_icon_request_id += 1
+                request_id = self._large_icon_request_id
             thread_getting_bitmap_from_audio_file(
                 music_source=music_path,
                 builder=self.builder,
                 callback_func=run_update,
                 owner=self,
-                request_id=self._large_icon_request_id,
+                request_id=request_id,
             )
 
 
@@ -695,6 +710,8 @@ class MediaNotification:
             except Exception:
                 logger.exception("Failed to refresh media notification")
         else:
+            with self._artwork_lock:
+                self._pending_artwork_refresh = True
             logger.warning("Can't refresh notification because it doesn't have Base parameters created in MediaNotification._build_notification")
 
     def release(self):
@@ -708,6 +725,7 @@ class MediaNotification:
         """
         self._released = True
         self._large_icon_request_id += 1
+        self._pending_artwork_refresh = False
         self._build_pending = False
         handler = self._setup_handler
         runnable = self._setup_runnable
