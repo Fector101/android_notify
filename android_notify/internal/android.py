@@ -293,9 +293,13 @@ def get_unique_id(candidate_id: int = 1) -> int:
         used_ids = ids_in_tray | _reserved_ids
 
         candidate = int(candidate_id) if isinstance(candidate_id, int) and candidate_id > 0 else 1
+        if candidate >= JAVA_INT_RANGE:
+            candidate = 1
         if candidate not in used_ids:
             _reserved_ids.add(candidate)
             _next_id = candidate + 1
+            if _next_id >= JAVA_INT_RANGE:
+                _next_id = 1
             return candidate
 
         notification_id = _next_id
@@ -329,6 +333,8 @@ def reserve_notification_id(notification_id: int) -> int:
         _reserved_ids.add(candidate)
         if 0 < candidate < JAVA_INT_RANGE and candidate >= _next_id:
             _next_id = candidate + 1
+            if _next_id >= JAVA_INT_RANGE:
+                _next_id = 1
     return notification_id
 
 
