@@ -7,7 +7,7 @@ the MediaSessionListener transport callbacks) keep the notification in sync.
 """
 
 import unittest
-import threading
+from types import SimpleNamespace
 from unittest import mock
 
 import android_notify.media as music
@@ -355,6 +355,7 @@ class TestNowPlayingUpdates(unittest.TestCase):
             mock.patch.object(music, "get_notification_manager", return_value=self.manager),
             mock.patch.object(music, "set_title"),
             mock.patch.object(music, "set_message"),
+            mock.patch.object(self.notification, "setLargeIcon"),
             mock.patch.object(music, "MediaMetadataBuilder", _RecordingMetadataBuilder),
         ]
         for patcher in self._patchers:
@@ -416,6 +417,28 @@ class TestNowPlayingUpdates(unittest.TestCase):
         metadata = self.notification.session.metadata
         self.assertEqual(metadata[music.MediaMetadata.METADATA_KEY_DURATION], 0)
         self.manager.notify.assert_called_once()
+
+    def test_refresh_clears_missing_title_and_artist(self):
+        self.notification.setNowPlaying("Previous title", "Previous artist")
+        self.notification.setNowPlaying(None, None)
+
+        music.set_title.assert_called_with(builder=self.notification.builder, title="")
+        music.set_message.assert_called_with(builder=self.notification.builder, message="")
+        metadata = self.notification.session.metadata
+        self.assertEqual(metadata[music.MediaMetadata.METADATA_KEY_TITLE], "")
+        self.assertEqual(metadata[music.MediaMetadata.METADATA_KEY_ARTIST], "")
+
+    def test_refresh_logs_post_failure_and_can_retry(self):
+        self.manager.notify.side_effect = [RuntimeError("post failed"), None]
+        with mock.patch.object(music.logger, "exception") as log_failure:
+            self.notification.refresh()
+            self.notification.refresh()
+
+        log_failure.assert_called_once()
+        self.assertEqual(self.manager.notify.call_args_list, [
+            mock.call(self.notification.notification_id, self.notification.builder),
+            mock.call(self.notification.notification_id, self.notification.builder),
+        ])
 
     def test_refresh_does_not_propagate_errors(self):
         # A refresh is best-effort: it must never raise into the caller's
@@ -484,6 +507,17 @@ class TestLargeIconCache(unittest.TestCase):
     def setUp(self):
         music.MediaNotification._instance = None
         music._active_music_notification = None
+        # Queue workers and run each target at a known point in the test. This
+        # keeps Java mocks alive and models requests finishing out of order.
+        self.workers = []
+        def queue_worker(*, target, **kwargs):
+            return mock.Mock(start=lambda: self.workers.append(target))
+
+        scheduler = mock.patch.object(
+            media_helper, "threading", SimpleNamespace(Thread=queue_worker))
+        scheduler.start()
+        self.addCleanup(scheduler.stop)
+
         self.retriever_calls = []
         retriever_calls = self.retriever_calls
 
@@ -515,22 +549,22 @@ class TestLargeIconCache(unittest.TestCase):
         music.MediaNotification._instance = None
         music._active_music_notification = None
 
-    def _wait_for_art_threads(self):
-        for thread in list(threading.enumerate()):
-            if thread.name.startswith("android-notify-art-"):
-                thread.join(timeout=2)
+    def _run_next_worker(self):
+        self.workers.pop(0)()
 
     def test_same_source_decodes_once(self):
         self.notification.setLargeIcon(music_path="/tmp/track.ogg")
         self.notification.setLargeIcon(music_path="/tmp/track.ogg")
-        self._wait_for_art_threads()
+        self._run_next_worker()
 
         self.assertEqual(len(self.retriever_calls), 1)
+        self.assertEqual(self.workers, [])
 
     def test_new_source_decodes_again(self):
         self.notification.setLargeIcon(music_path="/tmp/track.ogg")
+        self._run_next_worker()
         self.notification.setLargeIcon(music_path="/tmp/other.ogg")
-        self._wait_for_art_threads()
+        self._run_next_worker()
 
         self.assertEqual(len(self.retriever_calls), 2)
 
@@ -554,9 +588,10 @@ class TestLargeIconCache(unittest.TestCase):
         with mock.patch.object(media_helper, "MediaMetadataRetriever", ArtRetriever), \
                 mock.patch.object(media_helper, "BitmapFactory", FakeBitmapFactory):
             self.notification.setLargeIcon(music_path="/tmp/with_art.ogg")
+            self._run_next_worker()
 
         self.notification.setLargeIcon(music_path="/tmp/artless.ogg")
-        self._wait_for_art_threads()
+        self._run_next_worker()
 
         self.assertEqual(self.notification.builder.large_icons,
                          [art, self.default_icon])
@@ -566,8 +601,111 @@ class TestLargeIconCache(unittest.TestCase):
                 media_helper, "get_img_absolute_path", return_value="/tmp/missing.png"
         ), mock.patch.object(media_helper, "get_bitmap_from_path", return_value=False):
             self.notification.setLargeIcon(img_path="assets/missing.png")
-        self._wait_for_art_threads()
+        self._run_next_worker()
 
+        self.assertEqual(self.notification.builder.large_icons, [self.default_icon])
+
+    def test_image_completion_posts_once_without_requeueing_track_art(self):
+        manager = mock.Mock()
+        artwork = object()
+        self.notification.already_built = True
+        self.notification.session = _RecordingSession()
+        with (
+            mock.patch.object(music, "get_notification_manager", return_value=manager),
+            mock.patch.object(music, "MediaMetadataBuilder", _RecordingMetadataBuilder),
+            mock.patch.object(media_helper, "get_img_absolute_path", return_value="/art.png"),
+            mock.patch.object(media_helper, "get_bitmap_from_path", return_value=artwork) as decode,
+        ):
+            self.notification.setLargeIcon(img_path="art.png")
+            self.notification.setLargeIcon(img_path="art.png")
+            decode.assert_not_called()
+            manager.notify.assert_not_called()
+
+            self._run_next_worker()
+
+        decode.assert_called_once_with("/art.png")
+        self.assertEqual(self.notification.builder.large_icons, [artwork])
+        manager.notify.assert_called_once_with(
+            self.notification.notification_id, self.notification.builder)
+        self.assertEqual(self.workers, [])
+
+    def test_superseded_image_cannot_replace_newer_artwork(self):
+        older_art = object()
+        newer_art = object()
+
+        def decode(path):
+            if path == "old.png":
+                # The new request completes while the old decode is in progress.
+                self.notification.setLargeIcon(img_path="new.png")
+                self._run_next_worker()
+                return older_art
+            return newer_art
+
+        with (
+            mock.patch.object(media_helper, "get_img_absolute_path", side_effect=lambda path: path),
+            mock.patch.object(media_helper, "get_bitmap_from_path", side_effect=decode),
+            mock.patch.object(self.notification, "refresh") as refresh,
+        ):
+            self.notification.already_built = True
+            self.notification.setLargeIcon(img_path="old.png")
+            self._run_next_worker()
+
+        self.assertEqual(self.notification.builder.large_icons, [newer_art])
+        refresh.assert_called_once_with(reapply_source_artwork=False)
+
+    def test_release_prevents_queued_artwork_from_decoding(self):
+        self.notification.setLargeIcon(music_path="/tmp/track.ogg")
+        self.notification.release()
+
+        self._run_next_worker()
+
+        self.assertEqual(self.retriever_calls, [])
+        self.assertEqual(self.notification.builder.large_icons, [])
+
+    def test_content_uri_decode_releases_retriever_before_refresh(self):
+        source = "content://media/external/audio/media/1"
+        context, uri, artwork = object(), object(), object()
+        retriever = mock.Mock()
+        retriever.getEmbeddedPicture.return_value = b"cover"
+        self.notification.already_built = True
+
+        events = mock.Mock()
+        events.attach_mock(retriever.release, "release")
+
+        with (
+            mock.patch.object(media_helper, "get_python_activity_context", return_value=context),
+            mock.patch.object(media_helper, "Uri", mock.Mock(**{"parse.return_value": uri})) as uri_class,
+            mock.patch.object(media_helper, "MediaMetadataRetriever", return_value=retriever),
+            mock.patch.object(media_helper, "BitmapFactory") as factory,
+            mock.patch.object(self.notification, "refresh") as refresh,
+        ):
+            events.attach_mock(refresh, "refresh")
+            factory.decodeByteArray.return_value = artwork
+            self.notification.setLargeIcon(music_path=source)
+            self._run_next_worker()
+
+        uri_class.parse.assert_called_once_with(source)
+        retriever.setDataSource.assert_called_once_with(context, uri)
+        factory.decodeByteArray.assert_called_once_with(b"cover", 0, 5)
+        self.assertEqual(self.notification.builder.large_icons, [artwork])
+        self.assertEqual(events.mock_calls, [
+            mock.call.release(), mock.call.refresh(reapply_source_artwork=False),
+        ])
+
+    def test_audio_decode_failure_releases_retriever_and_uses_default_icon(self):
+        retriever = mock.Mock()
+        retriever.getEmbeddedPicture.side_effect = RuntimeError("unreadable track")
+        with (
+            mock.patch.object(media_helper, "MediaMetadataRetriever", return_value=retriever),
+            mock.patch.object(media_helper.logger, "exception") as log_error,
+            mock.patch.object(media_helper.traceback, "print_exc"),
+        ):
+            self.notification.setLargeIcon(music_path="/tmp/unreadable.ogg")
+            self._run_next_worker()
+
+        retriever.setDataSource.assert_called_once_with("/tmp/unreadable.ogg")
+        retriever.release.assert_called_once_with()
+        log_error.assert_called_once()
         self.assertEqual(self.notification.builder.large_icons, [self.default_icon])
 
 

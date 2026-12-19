@@ -108,6 +108,80 @@ class TestMusicBridgeIdentifiers(unittest.TestCase):
         )
 
 
+class TestMediaBridgeLookup(unittest.TestCase):
+    class JavaException(Exception):
+        def __init__(self, classname):
+            super().__init__(classname)
+            self.classname = classname
+
+    def setUp(self):
+        from android_notify.media import helper
+
+        self.helper = helper
+        self.bridge = object()
+        self.autoclass = mock.Mock(return_value=self.bridge)
+        self.missing = self.JavaException("java.lang.ClassNotFoundException")
+        fake_jnius = SimpleNamespace(jnius=SimpleNamespace(JavaException=self.JavaException))
+        for name, value in (
+            ("jnius", fake_jnius),
+            ("autoclass", self.autoclass),
+            ("get_package_name", lambda: "com.example.player"),
+        ):
+            patcher = mock.patch.object(helper, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_prefers_maven_bridge_and_uses_its_listener_interface(self):
+        result = self.helper.get_media_session_callback_class()
+
+        self.assertIs(result["MediaSessionCallback"], self.bridge)
+        self.assertEqual(result["bridge_interface_class"],
+                         "org/android_notify/music/MediaSessionCallback$MediaSessionListener")
+        self.autoclass.assert_called_once_with("org.android_notify.music.MediaSessionCallback")
+
+    def test_missing_maven_bridge_falls_back_to_app_package(self):
+        self.autoclass.side_effect = [self.missing, self.bridge]
+
+        result = self.helper.get_media_session_callback_class()
+
+        self.assertIs(result["MediaSessionCallback"], self.bridge)
+        self.assertEqual(result["bridge_interface_class"],
+                         "com/example/player/MediaSessionCallback$MediaSessionListener")
+        self.assertEqual(self.autoclass.call_args_list, [
+            mock.call("org.android_notify.music.MediaSessionCallback"),
+            mock.call("com.example.player.MediaSessionCallback"),
+        ])
+
+    def test_failed_callback_lookup_clears_both_values(self):
+        for error, expected_attempts in (
+            (self.missing, 2),
+            (self.JavaException("java.lang.LinkageError"), 1),
+        ):
+            with self.subTest(error=error):
+                self.autoclass.reset_mock()
+                self.autoclass.side_effect = error
+
+                result = self.helper.get_media_session_callback_class()
+
+                self.assertIsNone(result["MediaSessionCallback"])
+                self.assertIsNone(result["bridge_interface_class"])
+                self.assertEqual(self.autoclass.call_count, expected_attempts)
+
+    def test_optional_bridge_classes_can_be_missing(self):
+        for lookup, class_name in (
+            (self.helper.get_media_button_receiver_class,
+             "org.android_notify.music.MediaSessionCallback$MediaButtonReceiver"),
+            (self.helper.get_media_action_drawable, "org.android_notify.music.R$drawable"),
+        ):
+            with self.subTest(class_name=class_name):
+                self.autoclass.side_effect = [self.bridge, self.missing]
+                self.autoclass.reset_mock()
+
+                self.assertIs(lookup(), self.bridge)
+                self.assertIsNone(lookup())
+                self.assertEqual(self.autoclass.call_args_list, [mock.call(class_name)] * 2)
+
+
 class TestMediaButtonReceiverRouting(unittest.TestCase):
 
     def setUp(self):
