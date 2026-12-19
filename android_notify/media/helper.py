@@ -138,7 +138,7 @@ def thread_getting_bitmap(img_path, builder, callback_func, owner=None, request_
             else:
                 # Avoid leaving stale artwork when no image/fallback is available.
                 try:
-                    logger.warning("No bitmap setting NOne")
+                    logger.warning("No bitmap setting None")
                     builder.setLargeIcon(None)
                 except Exception as error_setting_none:
                     logger.error(f"Setting clearing bitmap map with None failed: {error_setting_none}")

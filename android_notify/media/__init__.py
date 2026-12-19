@@ -521,6 +521,12 @@ class MediaNotification:
         # A build happened: consume any queued build request (see setMediaController).
         self._build_pending = False
 
+        with self._artwork_lock:
+            pending_artwork_refresh = self._pending_artwork_refresh
+            self._pending_artwork_refresh = False
+        if pending_artwork_refresh:
+            self.refresh(reapply_source_artwork=False)
+
     def _set_skip_callback(self, which_, callback):
         """Assign or clear a skip callback and keep the UI/session in sync.
 
@@ -610,6 +616,8 @@ class MediaNotification:
             with self._artwork_lock:
                 self._last_icon_path = img_path
                 self._large_icon_is_explicit = True
+                if self._last_icon_source is None and self.mediaController is not None:
+                    self._last_icon_source = self.mediaController.source
                 self._large_icon_request_id += 1
                 request_id = self._large_icon_request_id
             thread_getting_bitmap(
@@ -617,7 +625,7 @@ class MediaNotification:
                 builder=self.builder,
                 callback_func=run_update,
                 owner=self,
-                request_id=self._large_icon_request_id,
+                request_id=request_id,
             )
         elif music_path:
             with self._artwork_lock:
