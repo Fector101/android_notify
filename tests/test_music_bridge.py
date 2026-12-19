@@ -17,6 +17,7 @@ class TestMusicBridgeIdentifiers(unittest.TestCase):
 
     def test_fixed_bridge_identifiers(self):
         import android_notify.media as music
+        import android_notify.media.helper as media_helper
 
         self.assertEqual(music.MUSIC_BRIDGE_PACKAGE, "org.android_notify.music")
         self.assertEqual(music.JAVA_FILE_NAME, "MediaSessionCallback")
@@ -25,7 +26,7 @@ class TestMusicBridgeIdentifiers(unittest.TestCase):
             "org/android_notify/music/MediaSessionCallback$MediaSessionListener",
         )
         self.assertEqual(
-            music.MEDIA_BUTTON_RECEIVER_NAME,
+            media_helper.MEDIA_BUTTON_RECEIVER_NAME,
             "MediaSessionCallback$MediaButtonReceiver",
         )
 

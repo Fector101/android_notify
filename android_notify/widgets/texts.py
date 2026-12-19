@@ -14,6 +14,18 @@ def set_big_text(builder, body, title="", summary=""):
     :param title: The big text title
     :param summary: The big text summary
     """
+    if body is None:
+        logger.warning("'body' is None, returning to avoid 'java.lang.NullPointerException'")
+        return None
+
+    if title is None: # title can be None if user somehow explicitly passes in None
+        logger.warning("'title' is None, returning to avoid 'java.lang.NullPointerException'")
+        return None
+
+    if summary is None: # summary can be None if user somehow explicitly passes in None
+        logger.warning("'summary' is None, returning to avoid 'java.lang.NullPointerException'")
+        return None
+
     if not on_android_platform():
         return False
 
@@ -36,9 +48,15 @@ def set_sub_text(builder, sub_text):
     :param builder: Builder instance.
     :param sub_text: The text that will be displayed.
     """
+    if sub_text is None:
+        logger.warning("sub_text is None, returning to avoid 'java.lang.NullPointerException'")
+        return None
+
     if on_android_platform():
         builder.setSubText(String(sub_text))
+
     logger.info(f'new notification sub text: {sub_text}')
+    return None
 
 
 def set_title(builder, title, using_layout=False):
@@ -50,6 +68,11 @@ def set_title(builder, title, using_layout=False):
     """
     def log():
         logger.info(f'new notification title: {title}')
+
+    if title is None:
+        logger.warning("'title' is None, returning to avoid 'java.lang.NullPointerException'")
+        return None
+
     if not on_android_platform():
         log()
         return None
@@ -73,6 +96,10 @@ def set_message(builder, message, using_layout=False):
     """
     def log():
         logger.info(f'new notification message: {message}')
+
+    if message is None:
+        logger.warning("'message' is None, returning to avoid 'java.lang.NullPointerException'")
+        return None
 
     if not on_android_platform():
         log()

@@ -1,6 +1,7 @@
 # this implementation of media notification is the safest, tested on android 12 and 15 with no androidx
 
 import os
+import threading
 import traceback
 from typing import Optional
 
@@ -17,26 +18,20 @@ from android_notify.internal.intents import add_intent_to_open_app
 from android_notify.internal.channels import create_channel
 from android_notify.internal.foreground_service import promote_service_to_foreground
 
-from android_notify.widgets.images import find_and_set_default_icon, get_img_absolute_path, get_bitmap_from_path, get_default_large_icon
+from android_notify.widgets.images import find_and_set_default_icon
 from android_notify.widgets.texts import set_title, set_message
 
 from android_notify.media.media_controller import IMediaController
 from android_notify.media.helper import isMediaPlaying, _controller_dispatches_events, _sound_is_loaded, \
-    _sync_notification_without_events
-from android_notify.media.music.helper import JAVA_CALLBACK_FILE_CONTENT
+    _sync_notification_without_events, AndroidRunnable, thread_getting_bitmap, thread_getting_bitmap_from_audio_file, \
+    get_media_session_callback_class, get_media_button_receiver_class, get_media_action_drawable, \
+    MUSIC_BRIDGE_PACKAGE, JAVA_FILE_NAME
 
 
-JAVA_FILE_NAME = "MediaSessionCallback"
-MEDIA_BUTTON_RECEIVER_NAME = f'{JAVA_FILE_NAME}$MediaButtonReceiver'
-MEDIA_BRIDGE_VERSION = "1.0.2"
-# The bridge ships pre-compiled in a fixed package (io.github.fector101:android-notify-music-bridge)
-# so users never have to copy or edit Java.
-# `bridge_interface_class` matches the nested interface embedded in that Java class.
-MUSIC_BRIDGE_PACKAGE = "org.android_notify.music"
+# The default does prevent None from being used in MediaSessionListener.__javainterfaces__ when bridge lookup fails in get_media_session_callback_class.
 bridge_interface_class = f'{MUSIC_BRIDGE_PACKAGE.replace(".", "/")}/{JAVA_FILE_NAME}$MediaSessionListener'
 
 if on_android_platform():
-    import jnius.jnius
     from jnius import PythonJavaClass, java_method
     NotificationCompatBuilder = autoclass('android.app.Notification$Builder')
     R_drawable = autoclass('android.R$drawable')
@@ -51,60 +46,19 @@ if on_android_platform():
     Handler = autoclass('android.os.Handler')
     Looper = autoclass('android.os.Looper')
     IntentFilter = autoclass('android.content.IntentFilter')
-    MediaMetadataRetriever = autoclass('android.media.MediaMetadataRetriever')
 
-    java_bridge_class = f'{MUSIC_BRIDGE_PACKAGE}.{JAVA_FILE_NAME}'
-    try:
-        MediaSessionCallback = autoclass(java_bridge_class)
-        logger.info(f"Successfully loaded MediaSessionCallback: {java_bridge_class}")
-    except jnius.jnius.JavaException as e:
-        MediaSessionCallback = None
-        if e.classname == 'java.lang.ClassNotFoundException':
-            # Fall back to the legacy android.add_src layout {app_package}.MediaSessionCallback
-            # (copy-pasted Java file). New setups should use the Maven artifact instead.
-            legacy_bridge_class = f'{get_package_name()}.{JAVA_FILE_NAME}'
-            if legacy_bridge_class != java_bridge_class:
-                try:
-                    MediaSessionCallback = autoclass(legacy_bridge_class)
-                    bridge_interface_class = f'{get_package_name().replace(".", "/")}/{JAVA_FILE_NAME}$MediaSessionListener'
-                    logger.warning(f"Bridge not found at '{java_bridge_class}', fell back to legacy: {legacy_bridge_class}")
-                except jnius.jnius.JavaException:
-                    logger.error(
-                        "Couldn't find the media bridge anywhere. Add "
-                        "android-notify-music-bridge to buildozer.spec "
-                        f"android.gradle_dependencies = "
-                        f"io.github.fector101:android-notify-music-bridge:{MEDIA_BRIDGE_VERSION}"
-                    )
-                    logger.info(JAVA_CALLBACK_FILE_CONTENT)
-            else:
-                logger.error("Media bridge missing: add android-notify-music-bridge to android.gradle_dependencies "
-                             "(see docs/media-notifications.html), or add the legacy src/MediaSessionCallback.java "
-                             "via android.add_src.")
-                logger.info(JAVA_CALLBACK_FILE_CONTENT)
-        else:
-            logger.error(e)
-            traceback.print_exc()
+    # package supplied
+    # The bridge ships pre-compiled (io.github.fector101:android-notify-music-bridge)
+    # so users never have to copy or edit Java.
+    # `bridge_interface_class` matches the nested interface embedded in that Java class.
+    media_bridge = get_media_session_callback_class()
+    MediaSessionCallback = media_bridge["MediaSessionCallback"]
+    # Keep the Maven default when lookup fails; legacy lookup may return an app-package interface.
+    bridge_interface_class = media_bridge["bridge_interface_class"] or bridge_interface_class
+    MediaButtonReceiver = get_media_button_receiver_class()
+    MediaActionDrawable = get_media_action_drawable()
 
-    try:
-        MediaButtonReceiver = autoclass(f'{MUSIC_BRIDGE_PACKAGE}.{MEDIA_BUTTON_RECEIVER_NAME}')
-        logger.info("Successfully loaded media button receiver")
-    except jnius.jnius.JavaException as e:
-        MediaButtonReceiver = None
-        logger.error(
-            "Media button receiver is unavailable; update android-notify-music-bridge "
-            f"to {MEDIA_BRIDGE_VERSION} or newer for Android 12 or below notification controls: %s",
-            e,
-        )
-    try:
-        MediaActionDrawable = autoclass(f'{MUSIC_BRIDGE_PACKAGE}.R$drawable')
-        logger.info("Loaded custom media action icons from the bridge")
-    except jnius.jnius.JavaException as e:
-        MediaActionDrawable = None
-        logger.warning(
-            "Custom media action icons are unavailable; update android-notify-music-bridge "
-            f"to {MEDIA_BRIDGE_VERSION} or newer: %s",
-            e,
-        )
+
 else:
     from android_notify.internal.facade import (
         NotificationCompatBuilder, R_drawable, MediaActionDrawable,
@@ -115,7 +69,6 @@ else:
         MediaMetadata,
         MediaMetadataBuilder,
         MediaStyle,
-        MediaMetadataRetriever,
     )
     Handler = None
     Looper = None
@@ -123,29 +76,6 @@ else:
     MediaButtonReceiver = None
     PythonJavaClass = object
     java_method = lambda signature: (lambda func: func)  # Dummy decorator for non-Android platforms
-
-
-
-# AndroidRunnable - run code on Android's main (UI) thread Android's MediaSession APIs MUST be created/accessed from
-# the main/UI thread. This wraps a Python function in a java.lang.Runnable so it can be passed to Activity.runOnUiThread().
-# TODO remove on Kivy new version release it exists in kivy/mobile/_platform/android.py and
-#  is used in kivy/core/clipboard/clipboard_android.py
-#  Test if this pattern also works for Flet if so then do not delete it
-class AndroidRunnable(PythonJavaClass):
-    __javainterfaces__ = ['java/lang/Runnable']
-    __javacontext__ = 'app'
-
-    def __init__(self, callback_func):
-        super().__init__()
-        self.callback_func = callback_func
-
-    @java_method('()V')
-    def run(self):
-        try:
-            self.callback_func()
-        except Exception as error_running_callback:
-            logger.error(error_running_callback)
-            traceback.print_exc()
 
 
 _active_music_notification: Optional["MediaNotification"] = None
@@ -261,6 +191,12 @@ class MediaNotification:
         # Receiver registered at runtime when running inside a service
         self._service_receiver = None
         self._released = False
+        self._large_icon_request_id = 0
+        self._large_icon_is_explicit = False
+        self._last_icon_path = None
+        self._last_icon_source = None
+        self._artwork_lock = threading.Lock()
+        self._pending_artwork_refresh = False
         self._setup_handler = None
         self._setup_runnable = None
 
@@ -510,7 +446,7 @@ class MediaNotification:
         if not self.already_built and _sound_is_loaded(sound_load_instance):
             self._build_if_media_session_setup_is_done()
 
-    def _apply_now_playing(self):
+    def _apply_now_playing(self, reapply_source_artwork=True):
         """Write the current title/artist/artwork into the builder and session.
 
         Shared by the full ``_build_notification`` and by ``refresh()``, so a
@@ -521,23 +457,28 @@ class MediaNotification:
         """
         text = (self._title, self._artist)
         if text != getattr(self, "_applied_text", None):
-            set_title(builder=self.builder, title=self._title)
-            set_message(builder=self.builder, message=self._artist)
+            set_title(builder=self.builder, title=self._title or "")
+            set_message(builder=self.builder, message=self._artist or "")
             self._applied_text = text
-        self.setLargeIcon(music_path=self.mediaController.source)
+        if reapply_source_artwork and self.mediaController is not None:
+            source = self.mediaController.source
+            # Reload source artwork only when the track/source changes. This keeps an
+            # explicit img_path override intact across pause/title/refresh updates.
+            if source != self._last_icon_source:
+                self.setLargeIcon(music_path=source)
         # Attach metadata (title, artist, duration) to the MediaSession
         # so the system UI can display it
         length_of_song = self.mediaController.length or 0
         metadata = (
             MediaMetadataBuilder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, String(self._title))
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, String(self._artist))
+            .putString(MediaMetadata.METADATA_KEY_TITLE, String(self._title or ""))
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, String(self._artist or ""))
             .putLong(MediaMetadata.METADATA_KEY_DURATION, int(length_of_song * 1000))
             .build()
         )
         self.session.setMetadata(metadata)
 
-    def _build_notification(self, is_playing): # 0.985759973526001
+    def _build_notification(self, is_playing): # first call 0.985759973526001, subsequent calls way faster
         """Fully builds and dispatches the media notification.
 
         This is a "heavy" operation - it rebuilds the entire notification
@@ -556,6 +497,8 @@ class MediaNotification:
         logger.debug(f"Title: {self._title}, Artist: {self._artist}, Duration: {length_of_song}, song_position: {song_position}")
 
         self._apply_now_playing()
+
+        # but I can't thread this Android will throw can for a notification without icon
         find_and_set_default_icon(self.builder)
         self.builder.setOngoing(is_playing)
         self.builder.setVisibility(1)# NotificationCompat.VISIBILITY_PUBLIC = 1 (show content on lock screen)
@@ -577,6 +520,12 @@ class MediaNotification:
         self.already_built=1
         # A build happened: consume any queued build request (see setMediaController).
         self._build_pending = False
+
+        with self._artwork_lock:
+            pending_artwork_refresh = self._pending_artwork_refresh
+            self._pending_artwork_refresh = False
+        if pending_artwork_refresh:
+            self.refresh(reapply_source_artwork=False)
 
     def _set_skip_callback(self, which_, callback):
         """Assign or clear a skip callback and keep the UI/session in sync.
@@ -656,38 +605,47 @@ class MediaNotification:
             self.refresh()
 
     def setLargeIcon(self,music_path=None,img_path=None):
+        def run_update():
+            with self._artwork_lock:
+                if not self.already_built:
+                    self._pending_artwork_refresh = True
+                    return
+            self.refresh(reapply_source_artwork=False)
         if img_path:
-            image_absolute_path = get_img_absolute_path(img_path)
-            bitmap = get_bitmap_from_path(image_absolute_path)
-            if not bitmap:
-                logger.error("Failed getting bitmap from path")
-                bitmap = get_default_large_icon()
-            if bitmap is not None:
-                self.builder.setLargeIcon(bitmap)
+            # Explicit image requests should be reloadable (same path can change on disk).
+            with self._artwork_lock:
+                self._last_icon_path = img_path
+                self._large_icon_is_explicit = True
+                if self._last_icon_source is None and self.mediaController is not None:
+                    self._last_icon_source = self.mediaController.source
+                self._large_icon_request_id += 1
+                request_id = self._large_icon_request_id
+            thread_getting_bitmap(
+                img_path,
+                builder=self.builder,
+                callback_func=run_update,
+                owner=self,
+                request_id=request_id,
+            )
         elif music_path:
-            if music_path == getattr(self, "_last_icon_source", None):
-                # Same track as the last decode - refresh() re-applies now-playing
-                # info on every play/pause/transport update; don't re-decode.
-                return
-            self._last_icon_source = music_path
-            bitmap = None
-            try:
-                retriever = MediaMetadataRetriever()
-                if str(music_path).startswith("content://"):
-                    retriever.setDataSource(self.context, Uri.parse(music_path))
-                else:
-                    retriever.setDataSource(music_path)
-                art_bytes = retriever.getEmbeddedPicture()
-                if art_bytes:
-                    bitmap = BitmapFactory.decodeByteArray(art_bytes, 0, len(art_bytes))
-            except Exception as error_getting_art_bytes:
-                logger.exception(error_getting_art_bytes)
-                traceback.print_exc()
-            if bitmap is None:
-                # No embedded picture: use default app icon
-                bitmap = get_default_large_icon()
-            if bitmap is not None:
-                self.builder.setLargeIcon(bitmap)
+            with self._artwork_lock:
+                if music_path == self._last_icon_source and not self._large_icon_is_explicit:
+                    # Same track as the last decode - refresh() re-applies now-playing
+                    # info on every play/pause/transport update; don't re-decode.
+                    return
+                self._last_icon_source = music_path
+                self._last_icon_path = None
+                self._large_icon_is_explicit = False
+                self._large_icon_request_id += 1
+                request_id = self._large_icon_request_id
+            thread_getting_bitmap_from_audio_file(
+                music_source=music_path,
+                builder=self.builder,
+                callback_func=run_update,
+                owner=self,
+                request_id=request_id,
+            )
+
 
     def syncMediaSession(self, *args):
         """
@@ -744,7 +702,7 @@ class MediaNotification:
         self._parse_state(None, self.mediaController.state)
         return None
 
-    def refresh(self):
+    def refresh(self, reapply_source_artwork=True):
         """Refresh the notification, keeping now-playing info in sync.
 
         Re-applies title/artist/artwork and the MediaSession metadata before
@@ -753,10 +711,15 @@ class MediaNotification:
         stale track info.
         """
         if self.already_built:
-            if self.session is not None and self.mediaController is not None:
-                self._apply_now_playing()
-            get_notification_manager().notify(self.notification_id,self.builder.build())
+            try:
+                if self.session is not None and self.mediaController is not None:
+                    self._apply_now_playing(reapply_source_artwork=reapply_source_artwork)
+                get_notification_manager().notify(self.notification_id,self.builder.build())
+            except Exception:
+                logger.exception("Failed to refresh media notification")
         else:
+            with self._artwork_lock:
+                self._pending_artwork_refresh = True
             logger.warning("Can't refresh notification because it doesn't have Base parameters created in MediaNotification._build_notification")
 
     def release(self):
@@ -769,6 +732,8 @@ class MediaNotification:
         and lock-screen stop working). Only the sound player is swapped per track.
         """
         self._released = True
+        self._large_icon_request_id += 1
+        self._pending_artwork_refresh = False
         self._build_pending = False
         handler = self._setup_handler
         runnable = self._setup_runnable

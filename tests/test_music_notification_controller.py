@@ -7,9 +7,11 @@ the MediaSessionListener transport callbacks) keep the notification in sync.
 """
 
 import unittest
+import threading
 from unittest import mock
 
 import android_notify.media as music
+import android_notify.media.helper as media_helper
 from android_notify.media import (
     MediaNotification,
     MediaSessionListener,
@@ -495,13 +497,13 @@ class TestLargeIconCache(unittest.TestCase):
             def getEmbeddedPicture(self):
                 return None
 
-        patcher = mock.patch.object(music, "MediaMetadataRetriever", CountingRetriever)
+        patcher = mock.patch.object(media_helper, "MediaMetadataRetriever", CountingRetriever)
         patcher.start()
         self.addCleanup(patcher.stop)
 
         self.default_icon = object()
         fallback = mock.patch.object(
-            music, "get_default_large_icon", return_value=self.default_icon)
+            media_helper, "get_default_large_icon", return_value=self.default_icon)
         fallback.start()
         self.addCleanup(fallback.stop)
 
@@ -513,15 +515,22 @@ class TestLargeIconCache(unittest.TestCase):
         music.MediaNotification._instance = None
         music._active_music_notification = None
 
+    def _wait_for_art_threads(self):
+        for thread in list(threading.enumerate()):
+            if thread.name.startswith("android-notify-art-"):
+                thread.join(timeout=2)
+
     def test_same_source_decodes_once(self):
         self.notification.setLargeIcon(music_path="/tmp/track.ogg")
         self.notification.setLargeIcon(music_path="/tmp/track.ogg")
+        self._wait_for_art_threads()
 
         self.assertEqual(len(self.retriever_calls), 1)
 
     def test_new_source_decodes_again(self):
         self.notification.setLargeIcon(music_path="/tmp/track.ogg")
         self.notification.setLargeIcon(music_path="/tmp/other.ogg")
+        self._wait_for_art_threads()
 
         self.assertEqual(len(self.retriever_calls), 2)
 
@@ -542,20 +551,22 @@ class TestLargeIconCache(unittest.TestCase):
             def decodeByteArray(data, offset, length):
                 return art
 
-        with mock.patch.object(music, "MediaMetadataRetriever", ArtRetriever), \
-                mock.patch.object(music, "BitmapFactory", FakeBitmapFactory):
+        with mock.patch.object(media_helper, "MediaMetadataRetriever", ArtRetriever), \
+                mock.patch.object(media_helper, "BitmapFactory", FakeBitmapFactory):
             self.notification.setLargeIcon(music_path="/tmp/with_art.ogg")
 
         self.notification.setLargeIcon(music_path="/tmp/artless.ogg")
+        self._wait_for_art_threads()
 
         self.assertEqual(self.notification.builder.large_icons,
                          [art, self.default_icon])
 
     def test_broken_img_path_falls_back_to_the_default_icon(self):
         with mock.patch.object(
-                music, "get_img_absolute_path", return_value="/tmp/missing.png"
-        ), mock.patch.object(music, "get_bitmap_from_path", return_value=False):
+                media_helper, "get_img_absolute_path", return_value="/tmp/missing.png"
+        ), mock.patch.object(media_helper, "get_bitmap_from_path", return_value=False):
             self.notification.setLargeIcon(img_path="assets/missing.png")
+        self._wait_for_art_threads()
 
         self.assertEqual(self.notification.builder.large_icons, [self.default_icon])
 

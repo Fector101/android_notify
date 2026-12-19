@@ -2,6 +2,7 @@
 For image related things
 """
 import os
+import threading
 
 from android_notify.config import app_storage_path, on_flet_app, on_android_platform, get_python_activity_context, on_pydroid_app
 from android_notify.internal.java_classes import autoclass, BitmapFactory, Uri, BuildVersion, Color, IconClass
@@ -145,6 +146,7 @@ def find_and_set_default_icon(builder):
 
 
 _default_large_icon_cache = None
+_default_large_icon_lock = threading.Lock()
 
 
 def get_default_large_icon():
@@ -156,12 +158,14 @@ def get_default_large_icon():
     global _default_large_icon_cache
     if not on_android_platform():
         return None
-    if _default_large_icon_cache is None:
-        _default_large_icon_cache = False
-        try:
-            _default_large_icon_cache = get_bitmap_from_path(get_default_icon_path())
-        except Exception as error:
-            logger.warning(f"no fallback large icon: {error}")
+    if _default_large_icon_cache is None: # avoids taking the lock on every call after the icon is already cached.
+        with _default_large_icon_lock:
+            if _default_large_icon_cache is None: # because two threads can pass the first check at the same time; only one should decode.
+                try:
+                    _default_large_icon_cache = get_bitmap_from_path(get_default_icon_path()) or False
+                except Exception as error:
+                    logger.warning(f"no fallback large icon: {error}")
+                    _default_large_icon_cache = False
     return _default_large_icon_cache or None
 
 
