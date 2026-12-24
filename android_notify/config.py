@@ -179,7 +179,8 @@ def get_python_activity_context():
 
     if from_service_file():
         service = get_python_service()
-        _activity_context = service.getApplication().getApplicationContext()
+        application = service.getApplication()
+        _activity_context = application.getApplicationContext()
     else:
         PythonActivity = get_python_activity()
         _activity_context = PythonActivity.mActivity
@@ -206,13 +207,15 @@ def app_storage_path():
 
     context = get_python_activity_context()
     if on_flet_app():
-        _app_storage_path = os.path.join(context.getFilesDir().getAbsolutePath(), 'flet')
+        files_dir = context.getFilesDir()
+        _app_storage_path = os.path.join(files_dir.getAbsolutePath(), 'flet')
     elif on_kivy_android():
         # noinspection PyPackageRequirements
         # from android.storage import app_storage_path as kivy_app_storage_path  # type: ignore
         # _app_storage_path = kivy_app_storage_path() # this operation cost me at least one second and at most 1.5sec
         # /data/user/0/org.laner.lan_ft/files/
-        _app_storage_path = os.path.join(context.getFilesDir().getAbsolutePath())
+        files_dir = context.getFilesDir()
+        _app_storage_path = os.path.join(files_dir.getAbsolutePath())
     else:
         _app_storage_path = os.getcwd()
     return _app_storage_path
@@ -225,7 +228,8 @@ def get_package_name():
         return _package_name
 
     if on_android_platform():
-        _package_name = get_python_activity_context().getPackageName()
+        context = get_python_activity_context()
+        _package_name = context.getPackageName()
     else:
         _package_name = "com.example.android_notify"
     return _package_name

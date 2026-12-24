@@ -28,7 +28,8 @@ def cancel_all_notifications():
     Removes all app Notifications from tray
     """
     if on_android_platform():
-        get_notification_manager().cancelAll()
+        notification_manager = get_notification_manager()
+        notification_manager.cancelAll()
     logger.info('Removed All Notifications.')
 
 
@@ -38,14 +39,16 @@ def cancel_notifications(notification_id):
     :param notification_id: gotten form `Notification` id
     """
     if on_android_platform():
-        get_notification_manager().cancel(notification_id)
+        notification_manager = get_notification_manager()
+        notification_manager.cancel(notification_id)
     logger.info('Removed Notification.')
 
 
 def dispatch_notification(notification_id, builder, passed_check=False):
     if on_flet_app() or passed_check or has_notification_permission():
         try:
-            get_notification_manager().notify(notification_id, builder.build())
+            notification_manager = get_notification_manager()
+            notification_manager.notify(notification_id, builder.build())
         except Exception as notify_error:
             logger.exception(notify_error)
     else:
@@ -221,7 +224,8 @@ def do_not_disturb_on():
     if not on_android_platform():
         return None
     try:
-        nm = get_python_activity_context().getSystemService(Context.NOTIFICATION_SERVICE)
+        context = get_python_activity_context()
+        nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
         mode = nm.getCurrentInterruptionFilter()
         return mode != NotificationManager.INTERRUPTION_FILTER_ALL
     except Exception as error_getting_do_not_disturb_state:
@@ -249,8 +253,10 @@ def force_vibrate(repeat=False):
     if BuildVersion.SDK_INT >= 26:
         VibrationEffect = autoclass('android.os.VibrationEffect')
         effect = VibrationEffect.createWaveform(pattern, -1 if not repeat else 0)
-        attributes = AudioAttributesBuilder().setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).setUsage(
-            AudioAttributes.USAGE_ALARM).build()
+        attributes_builder = AudioAttributesBuilder()
+        attributes_builder.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        attributes_builder.setUsage(AudioAttributes.USAGE_ALARM)
+        attributes = attributes_builder.build()
         vibrator.vibrate(effect, attributes)
         return None
     else:
@@ -355,4 +361,5 @@ def toast(text=None, duration_length_long=False):
     _Toast = _LazyJavaClass("Toast", "android.widget.Toast")
     context = get_python_activity_context()
     duration = _Toast.LENGTH_LONG if duration_length_long else _Toast.LENGTH_SHORT
-    _Toast.makeText(context, to_str(text), duration).show()
+    toast_instance = _Toast.makeText(context, to_str(text), duration)
+    toast_instance.show()

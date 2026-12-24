@@ -159,7 +159,8 @@ def open_notification_settings_screen():
     elif BuildVersion.SDK_INT >= 22:  # Android 5.0 - Build.VERSION_CODES.LOLLIPOP
         intent.setAction(String("android.settings.APP_NOTIFICATION_SETTINGS"))
         intent.putExtra(String("app_package"), package_name)
-        intent.putExtra(String("app_uid"), context.getApplicationInfo().uid)
+        app_info = context.getApplicationInfo()
+        intent.putExtra(String("app_uid"), app_info.uid)
     else:  # Last Retort is to open App Settings Screen
         intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
         intent.addCategory(Intent.CATEGORY_DEFAULT)
@@ -216,7 +217,8 @@ def is_first_permission_ask(base="ASKED_PERMISSION.txt"):
         logger.warning("Can't check permission ask state, no Android context")
         return True
 
-    files_dir = str(context.getFilesDir().getAbsolutePath())
+    files_dir_java = context.getFilesDir()
+    files_dir = str(files_dir_java.getAbsolutePath())
     absolute_buffer_file_path = os.path.join(
         files_dir,
         "android_notify",
@@ -243,7 +245,8 @@ def is_permission_in_manifest(permission_name)->bool:
         logger.warning("Can't check permission ask state, no Android context")
         return True # Assuming user is on desktop
     try:
-        package_info = context.getPackageManager().getPackageInfo(
+        package_manager = context.getPackageManager()
+        package_info = package_manager.getPackageInfo(
             get_package_name(), PackageManager.GET_PERMISSIONS
         )
     except Exception as error_getting_package_info:

@@ -90,7 +90,8 @@ def delete_channel(channel_id):
         return None
 
     if does_channel_exist(channel_id):
-        get_notification_manager().deleteNotificationChannel(channel_id)
+        notification_manager = get_notification_manager()
+        notification_manager.deleteNotificationChannel(channel_id)
         return True
     return False
 
@@ -127,7 +128,8 @@ def get_channels() -> list[dict[str, Any]]:
         # "group", add in next version along with ability to create groups
     }
 
-    channels = get_notification_manager().getNotificationChannels()
+    notification_manager = get_notification_manager()
+    channels = notification_manager.getNotificationChannels()
 
     for channel in channels:
         obj = {}

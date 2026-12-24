@@ -12,7 +12,8 @@ from android_notify.internal.android import get_unique_id, _id_lock
 def get_app_root_path():
     context = get_python_activity_context()
     if on_flet_app():
-        path = os.path.join(context.getFilesDir().getAbsolutePath(), 'flet')
+        files_dir = context.getFilesDir()
+        path = os.path.join(files_dir.getAbsolutePath(), 'flet')
     else:
         try:
             from android.storage import app_storage_path  # type: ignore
@@ -51,12 +52,14 @@ def get_image_uri(relative_path):
 
 def get_icon_object(uri):
     context = get_python_activity_context()
-    bitmap = BitmapFactory.decodeStream(context.getContentResolver().openInputStream(uri))
+    resolver = context.getContentResolver()
+    bitmap = BitmapFactory.decodeStream(resolver.openInputStream(uri))
     return IconClass.createWithBitmap(bitmap)
 
 
 def insert_app_icon(builder, custom_icon_path):
     context = get_python_activity_context()
+    app_info = context.getApplicationInfo()
 
     if custom_icon_path:
         try:
@@ -65,9 +68,9 @@ def insert_app_icon(builder, custom_icon_path):
             builder.setSmallIcon(icon)
         except Exception as error_getting_custom_small_icon:
             logger.exception(f'Failed getting custom icon: {error_getting_custom_small_icon}')
-            builder.setSmallIcon(context.getApplicationInfo().icon)
+            builder.setSmallIcon(app_info.icon)
     else:
-        builder.setSmallIcon(context.getApplicationInfo().icon)
+        builder.setSmallIcon(app_info.icon)
 
 
 def send_notification(
@@ -165,13 +168,17 @@ def send_notification(
                 inbox_style.addLine(line)
             builder.setStyle(inbox_style)
 
+        if large_icon or big_picture:
+            resolver = context.getContentResolver()
+
         if large_icon:
-            bitmap = BitmapFactory.decodeStream(context.getContentResolver().openInputStream(large_icon))
+            bitmap = BitmapFactory.decodeStream(resolver.openInputStream(large_icon))
             builder.setLargeIcon(bitmap)
 
         if big_picture:
-            bitmap = BitmapFactory.decodeStream(context.getContentResolver().openInputStream(big_picture))
-            big_picture_style = NotificationCompatBigPictureStyle().bigPicture(bitmap)
+            bitmap = BitmapFactory.decodeStream(resolver.openInputStream(big_picture))
+            big_picture_style = NotificationCompatBigPictureStyle()
+            big_picture_style.bigPicture(bitmap)
             builder.setStyle(big_picture_style)
 
     except Exception as error_adding_style:
