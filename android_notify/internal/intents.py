@@ -201,7 +201,8 @@ def get_data_object_added_to_intent(intent=None):
     try:
         extras = intent.getExtras()
         if extras:
-            for key in extras.keySet().toArray():
+            key_set = extras.keySet()
+            for key in key_set.toArray():
                 value = extras.get(key)
                 gotten_data_object[key] = value
         else:

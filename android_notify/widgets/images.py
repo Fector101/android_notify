@@ -68,7 +68,8 @@ def get_bitmap_from_path(img_full_path):
     context = get_python_activity_context()
     try:
         uri = Uri.parse(f"file://{img_full_path}")
-        return BitmapFactory.decodeStream(context.getContentResolver().openInputStream(uri))
+        resolver = context.getContentResolver()
+        return BitmapFactory.decodeStream(resolver.openInputStream(uri))
     except Exception as extracting_bitmap_frm_path_error:
         logger.exception(extracting_bitmap_frm_path_error)
         return False
@@ -121,7 +122,8 @@ def icon_finder(icon_name):
 
 def set_default_small_icon(builder):
     context = get_python_activity_context()
-    builder.setSmallIcon(context.getApplicationInfo().icon)
+    app_info = context.getApplicationInfo()
+    builder.setSmallIcon(app_info.icon)
 
 
 def get_default_icon_path():

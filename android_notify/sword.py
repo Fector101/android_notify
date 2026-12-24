@@ -586,7 +586,8 @@ class Notification(BaseNotification):
 
         context = get_python_activity_context()
         action_text = cast('java.lang.CharSequence', String(text))
-        self.builder.addAction(int(context.getApplicationInfo().icon), action_text, pending_action_intent)
+        app_info = context.getApplicationInfo()
+        self.builder.addAction(int(app_info.icon), action_text, pending_action_intent)
         self.builder.setContentIntent(pending_action_intent)  # Set content intent for notification tap
 
         self.btns_box[action] = on_release
@@ -727,7 +728,8 @@ class Notification(BaseNotification):
     def __apply_notification_image(self, bitmap, img_style):
         try:
             if img_style == NotificationStyles.BIG_PICTURE and bitmap:
-                big_picture_style = NotificationCompatBigPictureStyle().bigPicture(bitmap)
+                big_picture_style = NotificationCompatBigPictureStyle()
+                big_picture_style.bigPicture(bitmap)
                 self.builder.setStyle(big_picture_style)
             elif img_style == NotificationStyles.LARGE_ICON and bitmap:
                 self.builder.setLargeIcon(bitmap)

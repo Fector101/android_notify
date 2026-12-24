@@ -355,10 +355,10 @@ class MediaNotification:
                 )
             )
 
-        actions = [
-            ActionBuilder(icon, title, self.__create_media_button_intent(key_code)).build()
-            for icon, title, key_code in action_intents
-        ]
+        actions = []
+        for icon, title, key_code in action_intents:
+            action_builder = ActionBuilder(icon, title, self.__create_media_button_intent(key_code))
+            actions.append(action_builder.build())
 
         self.builder.mActions.clear()
 
@@ -469,13 +469,11 @@ class MediaNotification:
         # Attach metadata (title, artist, duration) to the MediaSession
         # so the system UI can display it
         length_of_song = self.mediaController.length or 0
-        metadata = (
-            MediaMetadataBuilder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, String(self._title or ""))
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, String(self._artist or ""))
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, int(length_of_song * 1000))
-            .build()
-        )
+        metadata_builder = MediaMetadataBuilder()
+        metadata_builder.putString(MediaMetadata.METADATA_KEY_TITLE, String(self._title or ""))
+        metadata_builder.putString(MediaMetadata.METADATA_KEY_ARTIST, String(self._artist or ""))
+        metadata_builder.putLong(MediaMetadata.METADATA_KEY_DURATION, int(length_of_song * 1000))
+        metadata = metadata_builder.build()
         self.session.setMetadata(metadata)
 
     def _build_notification(self, is_playing): # first call 0.985759973526001, subsequent calls way faster
@@ -714,7 +712,8 @@ class MediaNotification:
             try:
                 if self.session is not None and self.mediaController is not None:
                     self._apply_now_playing(reapply_source_artwork=reapply_source_artwork)
-                get_notification_manager().notify(self.notification_id,self.builder.build())
+                notification_manager = get_notification_manager()
+                notification_manager.notify(self.notification_id, self.builder.build())
             except Exception:
                 logger.exception("Failed to refresh media notification")
         else:
