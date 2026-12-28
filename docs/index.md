@@ -3,7 +3,7 @@ layout: home
 
 hero:
   name: Android-Notify
-  tagline: A simple way to create and customize Android notifications in Kivy and Flet apps.
+  tagline: provides a simple way to create and customize Android notifications with python in Kivy and Flet apps.
   actions:
     - theme: brand
       text: Get Started
