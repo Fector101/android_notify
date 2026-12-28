@@ -52,7 +52,7 @@ android-notify prune          # clear the current project's .buildozer
 android-notify prune -p path  # point at a specific project directory
 ```
 
-It scans the `build-arm64-v8a_armeabi-v7a/build/python-installs` and `.../dists` folders under `.buildozer/android/platform` for `android_notify*` entries, lists them, and deletes nothing without your `y`.
+It searches `.\.buildozer` for `android_notify*` entries, lists them, and deletes nothing without your `y`.
 
 ## Dev version
 
