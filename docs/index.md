@@ -3,8 +3,7 @@ layout: home
 
 hero:
   name: Android-Notify
-  text: Pythonic Android notifications
-  tagline: Create and manage Android notifications in Kivy and Flet apps.
+  tagline: A simple way to create and customize Android notifications in Kivy and Flet apps.
   actions:
     - theme: brand
       text: Get Started
