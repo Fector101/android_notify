@@ -1,8 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "cd docs && npm ci",
-  "buildCommand": "cd docs && npm run build",
-  "outputDirectory": "docs/.vitepress/dist",
-  "framework": null,
-  "cleanUrls": true
-}
