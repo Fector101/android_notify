@@ -1,11 +1,23 @@
-# Android-Notify
+---
+layout: home
 
-```{important}
-This site is currently under **development**. It's best to use the maintained documentation which lives on:
+hero:
+  name: Android-Notify
+  text: Pythonic Android notifications
+  tagline: Create and manage Android notifications in Kivy and Flet apps.
+  actions:
+    - theme: brand
+      text: Get Started
+      link: /getting-started/installation
+    - theme: alt
+      text: API Reference
+      link: /reference/api
 
-**https://android-notify.vercel.app/**
-
-Please use that site for installation, guides, examples and the API reference,
-
-Thank you.
-```
+features:
+  - title: Simple API
+    details: Send notifications with a clean Python interface for titles, messages, images, progress, and styles.
+  - title: Interactive
+    details: Add buttons, callbacks, and runtime broadcast actions for real app workflows.
+  - title: Background & Media
+    details: Support foreground services and media playback notifications with system controls.
+---

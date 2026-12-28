@@ -1,0 +1,14 @@
+{
+  "name": "android-notify-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "python3 scripts/generate.py",
+    "dev": "npm run generate && vitepress dev .",
+    "build": "npm run generate && vitepress build .",
+    "preview": "vitepress preview ."
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4"
+  }
+}

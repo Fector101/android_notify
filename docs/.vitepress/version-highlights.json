@@ -1,0 +1,6 @@
+{
+  "1.62": [
+    "Media notification style to control audio and videos",
+    "Buttons that take actions without opening app, useful for foreground services"
+  ]
+}

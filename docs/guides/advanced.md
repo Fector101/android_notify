@@ -6,10 +6,35 @@
 
 Notifications can be updated in real-time. Pass the notification `id` (or reuse the same instance) to update instead of creating a new one.
 
-:::{pydroid}
-notification = Notification(title="Old title", message="Old message").send()
-:::
+::: code-group
 
+```python [In-App]
+notification = Notification(title="Old title", message="Old message").send()
+```
+
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        notification = Notification(title="Old title", message="Old message").send()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 Update title and/or message:
 
 ```python
@@ -21,19 +46,50 @@ notification.updateMessage("New message")
 
 Use `.refresh()` to apply any new changes after sending:
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 notification = Notification(title="Downloading", message="0%")
 notification.send()
 
 notification.setLargeIcon("imgs/profile.png")
 notification.refresh()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        notification = Notification(title="Downloading", message="0%")
+        notification.send()
+        
+        notification.setLargeIcon("https://i.pravatar.cc/300")
+        notification.refresh()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 ## Channel management
 
 Android 8.0+ requires notifications to belong to a channel. The default channel is created for you, but you can create, check and delete your own.
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 from android_notify import Notification
 
 # Create a channel
@@ -51,8 +107,47 @@ Notification(
     message="Check out the latest article",
     channel_id="news",
 ).send()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        from android_notify import Notification
+        
+        # Create a channel
+        Notification.createChannel(
+            id="news",
+            name="News",
+            description="Breaking news updates",
+            importance="high",       # 'urgent', 'high', 'medium', 'low', 'none'
+            vibrate=False,
+        )
+        
+        # Send through the channel
+        Notification(
+            title="New article",
+            message="Check out the latest article",
+            channel_id="news",
+        ).send()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 Read the channels that exist on the device before sending:
 
 ```python
@@ -87,11 +182,13 @@ count = Notification.deleteAllChannel()
 print(f"Deleted {count} channels")
 ```
 
-![channel name](imgs/channel_name.jpg)
+![channel name](/assets/channel_name.jpg)
 
 ## Silent notifications
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 from android_notify import Notification
 
 Notification(
@@ -99,23 +196,83 @@ Notification(
     message="No sound or heads-up",
     silent=True,
 ).send()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        from android_notify import Notification
+        
+        Notification(
+            title="Silent update",
+            message="No sound or heads-up",
+            silent=True,
+        ).send()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 ## Persistent notifications
 
 Keep the notification in the tray until cancelled by the user or the app:
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 notification = Notification(
     title="Downloading...",
     message="Large file",
     persistent=True,
 ).send()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        notification = Notification(
+            title="Downloading...",
+            message="Large file",
+            persistent=True,
+        ).send()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 ## Controlling popups (heads-up)
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 from android_notify import Notification
 import time
 
@@ -130,8 +287,44 @@ notification.setOnlyAlertOnce(False)
 
 notification.updateTitle("Processing Complete!")
 notification.updateMessage("Task finished successfully")
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        from android_notify import Notification
+        import time
+        
+        notification = Notification(
+            title="Processing...",
+            message="Starting task",
+        ).send()
+        time.sleep(10)
+        
+        # show heads-up when updated
+        notification.setOnlyAlertOnce(False)
+        
+        notification.updateTitle("Processing Complete!")
+        notification.updateMessage("Task finished successfully")
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 ## Custom sound
 
 **Option 1: Audio files bundled in `res/raw`**
@@ -204,7 +397,9 @@ android.permissions = VIBRATE
 
 For Android 8+, enable vibration on the channel:
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 from android_notify import Notification
 
 # Create a channel with vibration enabled
@@ -219,18 +414,83 @@ n = Notification(
     channel_id='shake'
 )
 n.send()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        from android_notify import Notification
+        
+        # Create a channel with vibration enabled
+        Notification.createChannel(
+            id='shake',
+            name="Shake Passage",
+            vibrate=True
+        )
+        
+        n = Notification(
+            title='Vibrate',
+            channel_id='shake'
+        )
+        n.send()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 Otherwise you can make the notification itself vibrate:
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 notification = Notification(
     title="Vibration",
     message="Buzz buzz",
     vibrate=True,
 ).send()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        notification = Notification(
+            title="Vibration",
+            message="Buzz buzz",
+            vibrate=True,
+        ).send()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 Custom vibration pattern (Android < 8):
 
 ```python
@@ -247,14 +507,43 @@ n.fVibrate()
 
 `NotificationHandler.data_object` returns a `dict` of data in the clicked notification. `setData` can be called after `send` to change the stored `data_object`. Use the `name` argument if the value is constant.
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 from android_notify import Notification
 
 notification = Notification(title="Hello", name="change page")
 notification.setData({"next wallpaper path": "test.jpg"})
 notification.send()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        from android_notify import Notification
+        
+        notification = Notification(title="Hello", name="change page")
+        notification.setData({"next wallpaper path": "test.jpg"})
+        notification.send()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 ```python
 from android_notify import NotificationHandler
 
@@ -313,30 +602,111 @@ class MyApp(MDApp):
 
 ## Cancel notifications
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 notification = Notification(title="Hello", message="World").send()
 
 # Later, cancel it
 notification.cancel()
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        notification = Notification(title="Hello", message="World").send()
+        
+        # Later, cancel it
+        notification.cancel()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 Cancel all notifications:
 
-:::{pydroid}
-Notification.cancelAll()
-:::
+::: code-group
 
+```python [In-App]
+Notification.cancelAll()
+```
+
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        Notification.cancelAll()
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 ## Priority
 
 On devices below Android 8 there are no channels, so importance is set per notification with `setPriority()`. For Android 8+ use the channel's `importance` instead.
 
-:::{pydroid}
+::: code-group
+
+```python [In-App]
 from android_notify import Notification
 
 notification = Notification(title="Urgent", message="Important").send()
 notification.setPriority("high")  # 'urgent', 'high', 'medium', 'low', 'none'
-:::
+```
 
+```python [Pydroid 3]
+from kivy.app import App
+from kivy.uix.button import Button
+
+class MainApp(App):
+    def build(self):
+        return Button(
+            text="Run Code",
+            on_press=self.run_code,
+            size_hint=[None, None],
+            size=[200, 100],
+            pos_hint={"center_y": .5, "center_x": .5}
+        )
+
+    def run_code(self, *args):
+        from android_notify import Notification
+        
+        notification = Notification(title="Urgent", message="Important").send()
+        notification.setPriority("high")  # 'urgent', 'high', 'medium', 'low', 'none'
+
+if __name__ == '__main__':
+    MainApp().run()
+
+```
+
+:::
 ## Misc
 
 - `setWhen(secs_ago)` - set the timestamp shown on the notification (seconds ago).

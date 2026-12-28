@@ -7,6 +7,10 @@ todo.txt
 venv
 .venv
 docs/_build
+docs/node_modules
+docs/.vitepress/dist
+docs/.vitepress/cache
+docs/.vitepress/generated
 lab.md
 release-lab.md
 __pycache__

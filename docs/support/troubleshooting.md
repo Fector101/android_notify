@@ -1,4 +1,4 @@
-# Help
+# Troubleshooting
 
 ## How to Update
 
