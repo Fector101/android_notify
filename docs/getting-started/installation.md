@@ -32,42 +32,7 @@ See an example of a [complete flet pyproject.toml](https://github.com/Fector101/
 
 The [Pydroid 3](https://play.google.com/store/apps/details?id=ru.iiec.pydroid3) mobile app lets you run Python code on Android, where some features can be tested.
 
-- In the pip section where you're asked to insert `Libary name`, paste `android-notify`.
-- Minimal working example:
-
-```python
-from kivy.app import App
-from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
-from android_notify import Notification, NotificationHandler
-
-
-class AndroidNotifyDemoApp(App):
-    def build(self):
-        layout = BoxLayout(orientation='vertical', spacing=10, padding=20)
-        layout.add_widget(Button(
-            text="Ask Notification Permission",
-            on_release=self.request_permission
-        ))
-        layout.add_widget(Button(
-            text="Send Notification",
-            on_release=self.send_notification
-        ))
-        return layout
-
-    def request_permission(self, *args):
-        NotificationHandler.asks_permission()
-
-    def send_notification(self, *args):
-        Notification(
-            title="Hello from Android Notify",
-            message="This is a basic notification."
-        ).send()
-
-
-if __name__ == "__main__":
-    AndroidNotifyDemoApp().run()
-```
+In the pip section where you're asked to insert `Library name`, paste `android-notify`.
 
 ## Desktop
 
@@ -76,15 +41,6 @@ For IDE IntelliSense, the package can be installed via pip on a normal desktop P
 ```bash
 pip install android_notify
 android-notify -v
-```
-
-## Command-line interface
-
-Installing the package on desktop also installs an `android-notify` command:
-
-```bash
-android-notify --version   # or -v, prints the installed version
-android-notify --help
 ```
 
 ### `prune`
